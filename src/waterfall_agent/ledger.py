@@ -1,45 +1,153 @@
+import time
 from datetime import datetime, timezone
 from decimal import Decimal
-from .models import AllocationProposal, HITLStatus
+from typing import Any, Callable, Optional
+
+from .audit import AuditStore
+from .models import AllocationProposal, EntryKind
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class TransientAdapterError(RuntimeError):
+    """Raised for retryable downstream errors (e.g. HTTP 429/502/timeout)."""
+
+
+class PermanentAdapterError(ValueError):
+    """Raised for non-retryable downstream errors (e.g. HTTP 400 schema failure)."""
 
 
 class LedgerWriter:
-    """Idempotent Red-channel writer for eFront/Investran-style staged entries."""
+    """SQLite-backed idempotent ledger writer with bounded retry, DLQ, and reversal semantics."""
 
-    def __init__(self) -> None:
-        self._entries: dict[str, dict[str, object]] = {}
-
-    @staticmethod
-    def build_idempotency_key(proposal: AllocationProposal) -> str:
-        return f"{proposal.fund_id}:{proposal.lp_id}:{proposal.period}:{proposal.entry_kind.value}"
-
-    def post_entry(self, proposal: AllocationProposal, hitl_approved: bool = False) -> dict[str, object]:
-        if not hitl_approved or proposal.status != HITLStatus.APPROVED:
-            raise PermissionError("Allocation cannot post without HITL approval.")
-        if not proposal.citation_id:
-            raise ValueError("Missing source citation_id on ledger entry.")
-
-        key = self.build_idempotency_key(proposal)
-        if key in self._entries:
-            return self._entries[key]
-
-        record = {
-            "idempotency_key": key,
-            "fund_id": proposal.fund_id,
-            "lp_id": proposal.lp_id,
-            "period": proposal.period,
-            "entry_kind": proposal.entry_kind.value,
-            "amount": Decimal(proposal.amount),
-            "before_amount": Decimal(proposal.before_amount),
-            "after_amount": Decimal(proposal.after_amount),
-            "citation_id": proposal.citation_id,
-            "proposal_id": proposal.proposal_id,
-            "reviewer_id": proposal.reviewer_id,
-            "target_system": "EFRONT_INVESTRAN",
-            "posted_at": datetime.now(timezone.utc).isoformat(),
-        }
-        self._entries[key] = record
-        return record
+    def __init__(self, audit_store: Optional[AuditStore] = None) -> None:
+        self.audit = audit_store or AuditStore(":memory:")
 
     def count(self) -> int:
-        return len(self._entries)
+        row = self.audit.conn.execute("SELECT COUNT(*) AS cnt FROM ledger_entries").fetchone()
+        return int(row["cnt"])
+
+    def dlq_count(self) -> int:
+        row = self.audit.conn.execute("SELECT COUNT(*) AS cnt FROM dead_letter_queue").fetchone()
+        return int(row["cnt"])
+
+    def post_entry(
+        self,
+        proposal: AllocationProposal,
+        adapter_hook: Optional[Callable[[AllocationProposal], None]] = None,
+        max_retries: int = 3,
+        base_backoff_sec: float = 0.01,
+    ) -> dict[str, Any]:
+        key = proposal.idempotency_key
+        existing = self.audit.conn.execute(
+            "SELECT * FROM ledger_entries WHERE idempotency_key = ?", (key,)
+        ).fetchone()
+        if existing:
+            return dict(existing)
+
+        attempts = 0
+        while True:
+            attempts += 1
+            try:
+                if adapter_hook is not None:
+                    adapter_hook(proposal)
+                break
+            except TransientAdapterError as exc:
+                if attempts >= max_retries:
+                    self._send_to_dlq(proposal, key, "TRANSIENT_EXHAUSTED", str(exc), attempts)
+                    raise
+                time.sleep(base_backoff_sec * (2 ** (attempts - 1)))
+            except PermanentAdapterError as exc:
+                self._send_to_dlq(proposal, key, "PERMANENT_SCHEMA_ERROR", str(exc), attempts)
+                raise
+
+        now = _utc_now()
+        reviewer_id = proposal.reviewer_id or "UNKNOWN_REVIEWER"
+        self.audit.conn.execute(
+            """
+            INSERT OR IGNORE INTO ledger_entries (
+                idempotency_key, proposal_id, fund_id, lp_id, period,
+                entry_kind, amount, citation_id, reviewer_id,
+                reverses_key, reversal_reason, posted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                key,
+                proposal.proposal_id,
+                proposal.fund_id,
+                proposal.lp_id,
+                proposal.period,
+                proposal.entry_kind.value,
+                str(proposal.amount),
+                proposal.citation_id,
+                reviewer_id,
+                proposal.reverses_key,
+                proposal.reversal_reason,
+                now,
+            ),
+        )
+        self.audit.conn.commit()
+        row = self.audit.conn.execute(
+            "SELECT * FROM ledger_entries WHERE idempotency_key = ?", (key,)
+        ).fetchone()
+        result = dict(row)
+        self.audit.log_event(
+            event_type="LEDGER_POSTED",
+            proposal_id=proposal.proposal_id,
+            actor_id=reviewer_id,
+            payload={"idempotency_key": key, "amount": str(proposal.amount), "attempts": attempts},
+        )
+        return result
+
+    def reverse_entry(
+        self,
+        original_key: str,
+        reviewer_id: str,
+        reason: str,
+    ) -> dict[str, Any]:
+        orig = self.audit.conn.execute(
+            "SELECT * FROM ledger_entries WHERE idempotency_key = ?", (original_key,)
+        ).fetchone()
+        if not orig:
+            raise KeyError(f"Original ledger entry not found: {original_key}")
+        orig_d = dict(orig)
+        rev_amount = -Decimal(orig_d["amount"])
+        rev_proposal = AllocationProposal(
+            proposal_id=f"REV-{orig_d['proposal_id']}",
+            fund_id=orig_d["fund_id"],
+            lp_id=orig_d["lp_id"],
+            period=orig_d["period"],
+            entry_kind=EntryKind.REVERSAL,
+            amount=rev_amount,
+            citation_id=orig_d["citation_id"],
+            proposer_id="AGENT-WF-01",
+            reviewer_id=reviewer_id,
+            reverses_key=original_key,
+            reversal_reason=reason,
+        )
+        return self.post_entry(rev_proposal)
+
+    def _send_to_dlq(
+        self,
+        proposal: AllocationProposal,
+        key: str,
+        error_type: str,
+        message: str,
+        attempts: int,
+    ) -> None:
+        self.audit.conn.execute(
+            """
+            INSERT INTO dead_letter_queue (
+                proposal_id, idempotency_key, error_type, error_message, attempts, failed_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (proposal.proposal_id, key, error_type, message, attempts, _utc_now()),
+        )
+        self.audit.conn.commit()
+        self.audit.log_event(
+            event_type="LEDGER_DLQ",
+            proposal_id=proposal.proposal_id,
+            payload={"error_type": error_type, "message": message, "attempts": attempts},
+        )

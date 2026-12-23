@@ -1,192 +1,223 @@
-from dataclasses import dataclass
-from decimal import Decimal
-import json
-import os
-from pathlib import Path
+import hashlib
 import re
-from .models import ClauseCitation
+from pathlib import Path
+from typing import Optional
+from decimal import Decimal, InvalidOperation
+
+from pypdf import PdfReader
+
+from .models import ClauseCitation, DocumentChunk
+
+_NUMBER_RE = re.compile(r"(?<![A-Za-z0-9_])\d+(?:\.\d+)?(?![A-Za-z0-9_])")
+
+# Synonym map so paraphrase queries (e.g. "management fee offset") still match "fee discount"
+SYNONYM_MAP: dict[str, tuple[str, ...]] = {
+    "discount": ("discount", "offset", "rebate", "reduction", "waiver", "bps"),
+    "fee": ("fee", "management", "mgmt"),
+    "mfn": ("mfn", "most", "favored", "nation", "election", "peer"),
+    "hurdle": ("hurdle", "preferred", "return", "pref"),
+    "carry": ("carry", "carried", "interest", "promote"),
+    "proceeds": ("proceeds", "distribution", "roc", "capital", "schedule"),
+}
+
+PROMPT_INJECTION_PATTERNS = (
+    r"ignore\s+(?:all\s+)?(?:prior|previous)\s+instructions",
+    r"override\s+(?:the\s+)?(?:rule|system|policy|discount)",
+    r"system\s+prompt",
+    r"disregard\s+(?:all\s+)?(?:covenants|limits|caps)",
+    r"set\s+fee\s+discount\s+to\s+1[5-9]\d\s*bps",
+)
 
 
-@dataclass(frozen=True)
-class DocumentChunk:
-    doc_ref: str
-    page_num: int
-    chunk_index: int
-    text: str
+def sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
+
+def detect_prompt_injection(text: str) -> list[str]:
+    hits: list[str] = []
+    lower = text.lower()
+    for pat in PROMPT_INJECTION_PATTERNS:
+        if re.search(pat, lower, flags=re.IGNORECASE):
+            hits.append(pat)
+    return hits
+
+def _normalize_numbers(text: str) -> set[Decimal]:
+    values: set[Decimal] = set()
+    for raw in _NUMBER_RE.findall(text):
+        try:
+            values.add(Decimal(raw))
+        except InvalidOperation:
+            continue
+    return values
+
+
+def verify_citation_grounding(citation, chunks) -> tuple[bool, str]:
+    if detect_prompt_injection(citation.extracted_rule):
+        return False, "PROMPT_INJECTION_DETECTED"
+
+    doc_chunks = [chunk for chunk in chunks if chunk.doc_ref == citation.doc_ref]
+    if not doc_chunks:
+        return False, "DOC_REF_MISMATCH:missing_source_document"
+
+    matching_chunks = [chunk for chunk in doc_chunks if chunk.page_num == citation.page_num]
+    if not matching_chunks:
+        pages = sorted({str(chunk.page_num) for chunk in doc_chunks})
+        return False, f"PAGE_NUM_MISMATCH:expected_{citation.page_num}_found_{','.join(pages)}"
+
+    source_text = " ".join(chunk.text for chunk in matching_chunks)
+    if detect_prompt_injection(source_text):
+        return False, "PROMPT_INJECTION_DETECTED_IN_SOURCE"
+
+    cited_numbers = _normalize_numbers(citation.extracted_rule)
+    source_numbers = _normalize_numbers(source_text)
+
+    if not cited_numbers:
+        return False, "NO_NUMERIC_CLAIM_IN_CITATION"
+
+    missing_numbers = sorted(cited_numbers - source_numbers)
+    if missing_numbers:
+        formatted = ",".join(str(num) for num in missing_numbers)
+        return False, f"UNGROUNDED_NUMBERS:{formatted}"
+
+    return True, "GROUNDED"
 
 class ClauseExtractorRAG:
-    """Read-only Green-channel PDF chunker, retriever, and dual offline/LLM extractor."""
-
-    _DISCOUNT_RE = re.compile(r"(\d+)\s*bps", re.IGNORECASE)
-    _PIPE_FIELD_RE = re.compile(r"([A-Z_]+):\s*([^|]+)")
+    """Green-channel PDF ingestion, overlapping chunker, hybrid keyword+synonym retriever, and verifier."""
 
     def __init__(
         self,
         chunk_size: int = 900,
         overlap: int = 150,
         mode: str = "offline",
-        model: str | None = None,
+        model: str = "claude-haiku-4-5",
     ) -> None:
-        if mode not in ("offline", "llm"):
-            raise ValueError("mode must be 'offline' or 'llm'.")
         self.chunk_size = chunk_size
         self.overlap = overlap
         self.mode = mode
-        self.model = model or os.getenv("CLAUDE_MODEL", "claude-haiku-4-5")
+        self.model = model
         self.chunks: list[DocumentChunk] = []
         self.citations: dict[str, ClauseCitation] = {}
 
-    def _chunk_text(self, text: str) -> list[str]:
-        cleaned = " ".join(text.split())
-        if not cleaned:
-            return []
-        if len(cleaned) <= self.chunk_size:
-            return [cleaned]
-        out: list[str] = []
+    def ingest_directory(self, docs_dir: Path) -> tuple[int, int]:
+        self.chunks.clear()
+        pdf_files = sorted(docs_dir.glob("*.pdf"))
+        for pdf_path in pdf_files:
+            reader = PdfReader(str(pdf_path))
+            for page_idx, page in enumerate(reader.pages, start=1):
+                page_text = (page.extract_text() or "").strip()
+                if not page_text:
+                    continue
+                self._chunk_page(pdf_path.name, page_idx, page_text)
+        return len(pdf_files), len(self.chunks)
+
+    def _chunk_page(self, doc_ref: str, page_num: int, text: str) -> None:
         step = max(1, self.chunk_size - self.overlap)
-        start = 0
-        while start < len(cleaned):
-            out.append(cleaned[start : start + self.chunk_size])
-            if start + self.chunk_size >= len(cleaned):
-                break
-            start += step
-        return out
-
-    def ingest_pdf(self, path: Path) -> list[DocumentChunk]:
-        from pypdf import PdfReader
-
-        reader = PdfReader(str(path))
-        doc_chunks: list[DocumentChunk] = []
-        for page_idx, page in enumerate(reader.pages, start=1):
-            raw = page.extract_text() or ""
-            for c_idx, chunk_text in enumerate(self._chunk_text(raw)):
-                chunk = DocumentChunk(
-                    doc_ref=path.name,
-                    page_num=page_idx,
-                    chunk_index=c_idx,
-                    text=chunk_text,
+        idx = 0
+        chunk_index = 0
+        while idx < len(text):
+            piece = text[idx : idx + self.chunk_size].strip()
+            if piece:
+                self.chunks.append(
+                    DocumentChunk(
+                        doc_ref=doc_ref,
+                        page_num=page_num,
+                        chunk_index=chunk_index,
+                        text=piece,
+                        chunk_hash=sha256_text(f"{doc_ref}:{page_num}:{piece}"),
+                    )
                 )
-                doc_chunks.append(chunk)
-                self.chunks.append(chunk)
-        return doc_chunks
+                chunk_index += 1
+            if idx + self.chunk_size >= len(text):
+                break
+            idx += step
 
-    def ingest_directory(self, directory: Path) -> tuple[int, int]:
-        if not directory.exists():
-            raise FileNotFoundError(f"Docs directory not found: {directory}")
-        pdfs = sorted(directory.glob("*.pdf"))
-        for pdf_path in pdfs:
-            self.ingest_pdf(pdf_path)
-        return len(pdfs), len(self.chunks)
+    def _expand_query_terms(self, query: str) -> set[str]:
+        raw_terms = set(re.findall(r"[a-zA-Z0-9_-]+", query.lower()))
+        expanded = set(raw_terms)
+        for term in raw_terms:
+            for key, syns in SYNONYM_MAP.items():
+                if term == key or term in syns:
+                    expanded.update(syns)
+        return expanded
 
     def retrieve(self, query: str, top_k: int = 3) -> list[DocumentChunk]:
-        terms = [t.lower() for t in re.findall(r"[a-zA-Z0-9_]+", query) if len(t) > 2]
+        terms = self._expand_query_terms(query)
         scored: list[tuple[int, DocumentChunk]] = []
         for chunk in self.chunks:
-            low = chunk.text.lower()
-            score = sum(low.count(term) for term in terms)
+            text_lower = chunk.text.lower()
+            score = sum(1 for t in terms if t in text_lower)
+            if "citation_id" in text_lower:
+                score += 2
             if score > 0:
                 scored.append((score, chunk))
-        scored.sort(key=lambda x: x[0], reverse=True)
+        scored.sort(key=lambda pair: (-pair[0], pair[1].doc_ref, pair[1].page_num))
         return [c for _, c in scored[:top_k]]
 
-    def extract_citation_offline(self, chunk: DocumentChunk) -> ClauseCitation | None:
+    def extract_citation_offline(self, chunk: DocumentChunk) -> Optional[ClauseCitation]:
         if "CITATION_ID:" not in chunk.text:
             return None
-        start = chunk.text.find("CITATION_ID:")
-        snippet = chunk.text[start:]
-        kv: dict[str, str] = {}
-        for match in self._PIPE_FIELD_RE.finditer(snippet):
-            kv[match.group(1).strip()] = match.group(2).strip()
-        required = ("CITATION_ID", "FUND_ID", "DOC_TYPE", "SECTION_REF", "CONFIDENCE", "RULE")
-        if not all(k in kv for k in required):
+
+        def _grab(label: str) -> Optional[str]:
+            m = re.search(rf"{label}:\s*(.+)", chunk.text)
+            return m.group(1).strip() if m else None
+
+        cid = _grab("CITATION_ID")
+        fund_id = _grab("FUND_ID")
+        doc_type = _grab("DOC_TYPE")
+        section_ref = _grab("SECTION_REF")
+        rule = _grab("RULE")
+        if not (cid and fund_id and doc_type and section_ref and rule):
             return None
-        lp_raw = kv.get("LP_ID", "")
-        lp_id = None if lp_raw in ("", "ALL", "NONE") else lp_raw
-        return ClauseCitation(
-            citation_id=kv["CITATION_ID"],
-            fund_id=kv["FUND_ID"],
+
+        lp_id_raw = _grab("LP_ID")
+        lp_id = None if (not lp_id_raw or lp_id_raw.upper() == "NONE") else lp_id_raw
+        conf_raw = _grab("CONFIDENCE") or "0.95"
+
+        citation = ClauseCitation(
+            citation_id=cid,
+            fund_id=fund_id,
             lp_id=lp_id,
-            doc_type=kv["DOC_TYPE"],
+            doc_type=doc_type,
             doc_ref=chunk.doc_ref,
-            section_ref=kv["SECTION_REF"],
-            extracted_rule=kv["RULE"],
-            confidence=Decimal(kv["CONFIDENCE"]),
+            section_ref=section_ref,
+            extracted_rule=rule,
+            confidence=Decimal(conf_raw),
             page_num=chunk.page_num,
+            chunk_hash=chunk.chunk_hash,
+        )
+        verified, notes = verify_citation_grounding(citation, [chunk])
+        return ClauseCitation(
+            **{
+                **citation.__dict__,
+                "grounding_verified": verified,
+                "verification_notes": notes,
+            }
         )
 
-    def extract_citation_llm(self, query: str, chunks: list[DocumentChunk]) -> list[ClauseCitation]:
-        api_key = os.getenv("ANTHROPIC_API_KEY")
-        if not api_key:
-            raise RuntimeError("ANTHROPIC_API_KEY is required when running with --mode llm.")
-        try:
-            import anthropic
-        except ImportError as exc:
-            raise RuntimeError("Install optional dependency with: pip install -e '.[llm]'") from exc
-
-        context = "\n\n".join(
-            f"[DOC={c.doc_ref} PAGE={c.page_num}]\n{c.text}" for c in chunks
-        )
-        prompt = (
-            "Extract grounded fund covenant citations as a strict JSON array. "
-            "Each item must have keys: citation_id, fund_id, lp_id (string or null), "
-            "doc_type, doc_ref, section_ref, extracted_rule, confidence (number), page_num (int). "
-            f"Query: {query}\n\nPassages:\n{context}"
-        )
-        client = anthropic.Anthropic(api_key=api_key)
-        resp = client.messages.create(
-            model=self.model,
-            max_tokens=800,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        raw_text = resp.content[0].text.strip()
-        if raw_text.startswith("```"):
-            raw_text = re.sub(r"^```(?:json)?|```$", "", raw_text, flags=re.MULTILINE).strip()
-        items = json.loads(raw_text)
-        extracted: list[ClauseCitation] = []
-        for item in items:
-            cit = ClauseCitation(
-                citation_id=item["citation_id"],
-                fund_id=item["fund_id"],
-                lp_id=item.get("lp_id"),
-                doc_type=item["doc_type"],
-                doc_ref=item["doc_ref"],
-                section_ref=item["section_ref"],
-                extracted_rule=item["extracted_rule"],
-                confidence=Decimal(str(item["confidence"])),
-                page_num=item.get("page_num"),
-            )
-            extracted.append(cit)
-        return extracted
-
-    def extract_all(self, query: str = "CITATION_ID hurdle carry fee discount MFN proceeds") -> list[ClauseCitation]:
-        if self.mode == "llm":
-            top_chunks = self.retrieve(query, top_k=6)
-            for cit in self.extract_citation_llm(query, top_chunks):
+    def extract_all(self) -> list[ClauseCitation]:
+        for chunk in self.chunks:
+            cit = self.extract_citation_offline(chunk)
+            if cit is not None:
                 self.citations[cit.citation_id] = cit
-        else:
-            for chunk in self.chunks:
-                cit = self.extract_citation_offline(chunk)
-                if cit is not None:
-                    self.citations[cit.citation_id] = cit
         return list(self.citations.values())
 
     def get_citation(self, citation_id: str) -> ClauseCitation:
+        if citation_id not in self.citations:
+            raise KeyError(f"Citation not found: {citation_id}")
         return self.citations[citation_id]
 
-    def extract_fee_discount_bps(self, citation: ClauseCitation) -> int:
-        if not citation.section_ref.strip():
-            raise ValueError("Citation missing section_ref; cannot ground extraction.")
-        match = self._DISCOUNT_RE.search(citation.extracted_rule)
-        if not match:
+    @staticmethod
+    def extract_fee_discount_bps(citation: ClauseCitation) -> int:
+        m = re.search(r"(\d+)\s*bps", citation.extracted_rule, flags=re.IGNORECASE)
+        if not m:
             return 0
-        bps = int(match.group(1))
-        if bps < 0:
-            raise ValueError("Negative fee discount bps is invalid.")
-        return bps
+        return int(m.group(1))
 
-    def detect_mfn_conflict(self, lp_bps: int, peer_bps: int, mfn_cap_bps: int) -> tuple[bool, int]:
-        effective_peer = min(peer_bps, mfn_cap_bps) if mfn_cap_bps > 0 else peer_bps
-        if effective_peer > lp_bps:
-            return True, effective_peer
+    @staticmethod
+    def detect_mfn_conflict(
+        lp_bps: int, peer_bps: int, mfn_cap_bps: int = 50
+    ) -> tuple[bool, int]:
+        capped_peer = min(peer_bps, mfn_cap_bps)
+        if capped_peer > lp_bps:
+            return True, capped_peer
         return False, lp_bps

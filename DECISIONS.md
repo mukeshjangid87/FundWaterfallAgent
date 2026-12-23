@@ -1,29 +1,29 @@
-# Architectural Decision Records (ADRs)
+# Architecture Decision Records (DECISIONS.md)
 
-## ADR-001: Exact `Decimal` Arithmetic Over Float / LLM Math
-- **Decision:** Compute hurdle rates, management fee discounts, capital calls, carry splits, and distribution waterfalls exclusively in Python `Decimal` with explicit rounding rules (`ROUND_HALF_UP`).
-- **Rationale:** Floating-point drift and LLM arithmetic are unacceptable for LP capital accounts and audit trails.
+## ADR-001: Green vs. Red MCP Boundary
+* **Decision:** Separate read-only perception (`GREEN_READ_ONLY`) from write-gated execution (`RED_WRITE_GATED`) via `MCPTool`.
+* **Why:** An LLM parsing untrusted legal PDFs must never have direct authority to mutate accounting ledgers.
 
-## ADR-002: Green (Read-Only) vs. Red (Write-Gated) MCP Channels
-- **Decision:** Separate document/RAG retrieval (`GREEN_READ_ONLY`) from ledger staging and posting (`RED_WRITE_GATED`).
-- **Rationale:** Prevents prompt-injected or hallucinated extractions from directly mutating fund accounting state.
+## ADR-002: Dual Extraction Mode (`--mode offline` vs. `--mode llm`)
+* **Decision:** Keep `run_offline_extraction()` (0 tokens, deterministic) and `run_llm_extraction()` (Claude Haiku JSON) cleanly separated in `scripts/demo_realtime.py`.
+* **Why:** Offline mode guarantees reproducible CI/pytest runs and zero-token demos; LLM mode validates live extraction over retrieved chunks without mixed fallback ambiguity.
 
-## ADR-003: Mandatory `PENDING_HITL` Gate for All Allocations & Outliers
-- **Decision:** Every allocation—and especially outliers, extreme discounts, MFN conflicts, or high-cost items—requires explicit controller sign-off.
-- **Rationale:** Matches GCC maker-checker controls prior to eFront/Investran posting.
+## ADR-003: Deterministic Grounding Verifier & Prompt-Injection Defense
+* **Decision:** Every LLM-extracted `ClauseCitation` passes `verify_citation_grounding()` before entering downstream calculation—checking `doc_ref`, `page_num`, numeric tokens, and prompt-injection patterns.
+* **Why:** JSON schema validity alone does not prevent hallucinated `bps` values, wrong page references, or adversarial footnote instructions inside third-party side letters.
 
-## ADR-004: Idempotency Scope & Forward-Looking True-Ups
-- **Decision:** Scope idempotency keys to `fund_id:lp_id:period:entry_kind` and record retroactive MFN/side-letter deltas as linked true-up entries rather than overwriting closed periods.
-- **Rationale:** Preserves auditability and prevents duplicate postings across retries.
+## ADR-004: Hybrid Keyword + Synonym Retrieval
+* **Decision:** Expand retrieval queries via `SYNONYM_MAP` (e.g., `offset` ↔ `discount`, `pref` ↔ `hurdle`) on top of overlapping `900`-char (`150`-char overlap) chunks.
+* **Why:** Real LPAs use varied terminology across schedules and amendments; synonym expansion reduces false misses while keeping the baseline zero-dependency.
 
-## ADR-005: Multi-Page PDF Corpus & Chunking Strategy
-- **Decision:** Store realistic multi-page PDFs (`LPA_2025.pdf` 6 pages, `SL_LP001.pdf` 3 pages, `MFN_ELECTION_Q3.pdf` 3 pages, `Q2_2026_FINANCIALS.pdf` 2 pages) in `data/docs/`. Extract text page-by-page using `pypdf`, split into overlapping character windows (`chunk_size=900`, `overlap=150`) preserving `doc_ref` and `page_num` metadata, and retrieve top-*k* chunks via keyword scoring before extraction.
-- **Rationale:** Real LPAs bury key fee/hurdle rules inside boilerplate definitions. Overlapping chunks prevent clauses that straddle boundaries from being split, while keeping `page_num` ensures every citation maps back to an auditable page.
-- **Assumptions:** Text-based (non-scanned) PDFs are used in v1; scanned PDFs would require OCR (e.g., Tesseract or Vision LLM) prior to chunking. Keyword scoring is used as a zero-dependency retriever in v1; production deployments should swap in hybrid BM25 + vector embeddings.
+## ADR-005: Persistent SQLite Audit Store & Separation of Duties
+* **Decision:** Wire `HITLQueue` and `LedgerWriter` to SQLite (`db/schema.sql`) with `UNIQUE` primary keys on `idempotency_key`, strict `PENDING_HITL -> APPROVED|REJECTED` transitions, and `proposer_id != reviewer_id`.
+* **Why:** In-memory queues lose state on crash and allow self-approval; SQLite enforces transactional integrity and maker-checker governance locally.
 
-## ADR-006: Dual Extraction Mode (`--mode offline` vs. `--mode llm`)
-- **Decision:** Provide a single runtime flag (`--mode offline` default, or `--mode llm`) in `ClauseExtractorRAG` and `scripts/demo_realtime.py`.
-  - **`offline` mode (0 tokens):** Deterministic regex/structured parser over retrieved PDF chunks—fast, free, and reproducible for CI/CD and demos.
-  - **`llm` mode:** Calls the Anthropic Messages API (`CLAUDE_MODEL`, defaulting to `claude-haiku-4-5`) on the top-*k* retrieved chunks only, requesting strict JSON matching `ClauseCitation`.
-- **Rationale:** Lets reviewers verify the full PDF → chunk → retrieve → extract → verify → `Decimal` math → `PENDING_HITL` → idempotent Red-write pipeline with zero API cost, while supporting live LLM extraction with a single flag when `ANTHROPIC_API_KEY` is configured.
-- **Assumptions:** If `--mode llm` is requested without `ANTHROPIC_API_KEY` or the `anthropic` package, the extractor fails fast with a clear `RuntimeError` rather than silently fabricating data.
+## ADR-006: Bounded Retry, Dead-Letter Queue & Reversal Semantics
+* **Decision:** `LedgerWriter` retries `TransientAdapterError` with bounded exponential backoff, routes `PermanentAdapterError` to `dead_letter_queue`, and exposes `reverse_entry()` to post offsetting negative entries.
+* **Why:** Financial ledgers never `DELETE` posted history; transient ERP errors (429/502) must replay safely via scoped idempotency keys.
+
+## ADR-007: Cost & Latency Telemetry
+* **Decision:** Record `input_tokens`, `output_tokens`, `latency_ms`, `model_id`, `prompt_hash`, and `chunk_hashes` in `audit_events`.
+* **Why:** Senior FDE deployments track unit economics per fund close and require replayable audit trails.

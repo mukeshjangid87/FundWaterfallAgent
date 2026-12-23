@@ -1,12 +1,29 @@
-from .engine import WaterfallEngine, WaterfallInput
+from .audit import AuditStore
+from .engine import WaterfallEngine
 from .hitl import HITLQueue
-from .ledger import LedgerWriter
-from .mcp_tools import MCPBadge, MCPTool
-from .models import AllocationProposal, ClauseCitation, EntryKind, HITLStatus, LPCommitment
-from .rag import ClauseExtractorRAG, DocumentChunk
+from .ledger import LedgerWriter, PermanentAdapterError, TransientAdapterError
+from .mcp_tools import MCPTool
+from .models import (
+    AllocationProposal,
+    ClauseCitation,
+    DocumentChunk,
+    EntryKind,
+    HITLStatus,
+    LPCommitment,
+    MCPBadge,
+    RunTelemetry,
+    WaterfallInput,
+)
+from .rag import (
+    ClauseExtractorRAG,
+    detect_prompt_injection,
+    sha256_text,
+    verify_citation_grounding,
+)
 
 __all__ = [
     "AllocationProposal",
+    "AuditStore",
     "ClauseCitation",
     "ClauseExtractorRAG",
     "DocumentChunk",
@@ -17,6 +34,12 @@ __all__ = [
     "LedgerWriter",
     "MCPBadge",
     "MCPTool",
+    "PermanentAdapterError",
+    "RunTelemetry",
+    "TransientAdapterError",
     "WaterfallEngine",
     "WaterfallInput",
+    "detect_prompt_injection",
+    "sha256_text",
+    "verify_citation_grounding",
 ]

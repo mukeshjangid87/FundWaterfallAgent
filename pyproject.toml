@@ -1,20 +1,21 @@
 [build-system]
-requires = ["setuptools>=68.0"]
+requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "fund-waterfall-agent"
-version = "0.3.0"
-description = "Deterministic-first Fund Waterfall & LP Covenant Agent with multi-page PDF chunking, dual offline/LLM extraction, Green/Red MCP boundaries, and HITL gating"
+version = "2.0.0"
+description = "Deterministic-first Fund Waterfall & LP Covenant Agent for alternative asset manager GCCs"
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "pypdf>=4.0.0",
 ]
 
 [project.optional-dependencies]
-llm = ["anthropic>=0.40.0"]
+llm = ["anthropic>=0.40.0", "python-dotenv>=1.0.0"]
 dev = ["pytest>=8.0.0"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
 pythonpath = ["src"]
+testpaths = ["tests"]
