@@ -107,6 +107,7 @@ PYTHONPATH=src python scripts/demo_realtime.py --mode offline
 | :--- | :--- |
 | **LP** | Limited Partner (fund investor) |
 | **GP** | General Partner (fund manager) |
+| **GA** | General Availability |
 | **LPA** | Limited Partnership Agreement (governing fund contract) |
 | **MFN** | Most-Favored-Nation (side-letter clause letting an LP elect better peer terms, subject to caps) |
 | **SL** | Side Letter (bilateral LP-specific amendment to the LPA) |

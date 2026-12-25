@@ -35,6 +35,26 @@
 - **Decision:** Keep OCR, automated wires, and full ERP connectors out of scope for v3.0.0; document in-memory mock ledger state, static `X-API-Key` auth, and local `pytest` verification as known pilot constraints; provide `.github/workflows/ci.yml` and `SUBMISSION_CHECKLIST.md` for GA promotion.
 - **Consequences:** Reviewers get transparent risk ownership without conflating operational caveats with product non-goals.
 
+## ADR-008: RAG - Sliding-Window PDF Chunking (900 chars / 150-char overlap)
+* **Context:** Fund legal documents (LPAs, side letters, MFN notices) contain dense, multi-line covenants where numeric rules and conditions frequently straddle line or page boundaries, and every retrieved slice requires a deterministic `chunk_hash` for grounding verification.
+* **Decision:** Use a deterministic sliding-window character chunker with a **900-character window** and **150-character overlap** (~16.7%), producing immutable `DocumentChunk` records indexed by `(doc_ref, page_num, chunk_index)` and SHA-256 `chunk_hash`.
+* **Why This Over Alternatives:**
+  * *Fixed non-overlapping:* Splits clauses between conditions and numbers (e.g., `"capped at"` / `"50 bps"`), causing false grounding failures.
+  * *Sentence/paragraph:* Brittle on PDF schedules, numbered sub-clauses, and irregular exports.
+  * *Semantic chunking:* Non-deterministic across embedding model updates and slower to audit.
+  * *Recursive/hierarchical:* Stronger GA upgrade (e.g., parent-document retrieval), but unnecessary schema complexity for the pilot.
+* **Rationale for Sizing:**
+  * **900 chars (~150–225 tokens):** Large enough to keep a full covenant and its qualifiers intact while keeping top-$k$ retrieval focused and token costs predictable.
+  * **150-char overlap:** Preserves context across chunk boundaries so numeric terms, LP/fund references, and section labels remain intact in at least one slice.
+* **Trade-offs & Mitigations:** Slightly larger index and potential near-duplicate hits across adjacent windows, mitigated by deduplicating on `chunk_hash` / `(doc_ref, page_num)`. Visual charts and scanned tables are out of scope for v3.0.0 text-window chunking.
+
+## ADR-009: Cache - Versioned In-Memory LRU Cache with Atomic Invalidation
+* **Context:** Re-indexing fund documents (LPAs, side letters, MFN notices) can cause stale retrieval or citation reads if cached entries are not namespace-isolated or cleared atomically.
+* **Decision:** Use an in-process `VersionedLRUCache` keyed by `(corpus_version, key)` composite key with `invalidate_all(new_version)` to bump the version and clear entries under a single lock (`threading.RLock` in the current pilot).
+* **Trade-offs & Alternatives:**
+  * *`Lock` vs. `RLock`:* `Lock` is sufficient for non-reentrant methods; `RLock` adds minor overhead and is kept only if nested locked helpers are introduced.
+  * *TTL / byte caps:* Current pilot bounds by entry count (`max_size`), not age or memory footprint.
+  * *GA scaling:* Single-process memory does not share state across replicas; GA moves shared caching/versioning to Redis/Valkey alongside content-hash keys (`chunk_hash`, `prompt_hash`).
 
 ## Pilot vs. GA Matrix
 | Dimension | v3.0.0 Pilot (Current) | GA Production Target | ADR Ref |
