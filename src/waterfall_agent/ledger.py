@@ -51,6 +51,8 @@ class LedgerWriter:
         base_backoff_sec: float = 0.01,
     ) -> dict[str, Any]:
         """Post an allocation idempotently; replay existing record on duplicate key."""
+        if max_retries < 1:
+             raise ValueError("max_retries must be >= 1")
         key = proposal.idempotency_key
         existing = self.audit.conn.execute(
             "SELECT * FROM ledger_entries WHERE idempotency_key = ?", (key,)

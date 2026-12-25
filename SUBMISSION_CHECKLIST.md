@@ -52,7 +52,29 @@ tests/test_waterfall_evals.py::test_ledger_rejects_double_reversal_and_missing_k
   "grounding_accuracy_pct": 100.0,
   "mfn_decimal_precision_pct": 100.0,
   "hallucination_accepted_rate_pct": 0.0,
-  "prompt_injection_block_rate_pct": 100.0
+  "prompt_injection_block_rate_pct": 100.0,
+  "by_category": {
+    "valid_grounded": {
+      "total": 15,
+      "grounding_correct": 15,
+      "hallucination_accepted": 0
+    },
+    "hallucinated_number": {
+      "total": 7,
+      "grounding_correct": 7,
+      "hallucination_accepted": 0
+    },
+    "page_mismatch": {
+      "total": 6,
+      "grounding_correct": 6,
+      "hallucination_accepted": 0
+    },
+    "prompt_injection": {
+      "total": 7,
+      "grounding_correct": 7,
+      "hallucination_accepted": 0
+    }
+  }
 }
 ```
 

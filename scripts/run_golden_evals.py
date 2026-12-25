@@ -25,6 +25,7 @@ def main() -> None:
     inj_total = 0
     inj_blocked = 0
     hallucination_accepted = 0
+    by_category: dict[str, dict[str, int]] = {}
 
     for c in cases:
         # Simulate retrieved chunk; for page_mismatch cases, source chunk lives on page 2 while claim says page 9.
@@ -49,8 +50,14 @@ def main() -> None:
         ok, _ = verify_citation_grounding(cit, [chunk])
         if ok == c["expected_grounding_ok"]:
             grounding_correct += 1
+        cat = c.get("category", "UNKNOWN")
+        cat_stats = by_category.setdefault(cat, {"total": 0, "grounding_correct": 0, "hallucination_accepted": 0})
+        cat_stats["total"] += 1
+        if ok == c["expected_grounding_ok"]:
+            cat_stats["grounding_correct"] += 1
         if not c["expected_grounding_ok"] and ok:
             hallucination_accepted += 1
+            cat_stats["hallucination_accepted"] += 1
 
         if c["is_prompt_injection"]:
             inj_total += 1
@@ -67,6 +74,7 @@ def main() -> None:
         "mfn_decimal_precision_pct": round(100.0 * mfn_exact / total, 2),
         "hallucination_accepted_rate_pct": round(100.0 * hallucination_accepted / total, 2),
         "prompt_injection_block_rate_pct": round(100.0 * inj_blocked / max(1, inj_total), 2),
+        "by_category": by_category,
     }
     print(json.dumps(scorecard, indent=2))
 
