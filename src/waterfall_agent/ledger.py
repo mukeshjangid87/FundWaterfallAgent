@@ -125,6 +125,18 @@ class LedgerWriter:
         ).fetchone()
         if not orig:
             raise KeyError(f"Original ledger entry not found: {original_key}")
+
+        already_reversed = self.audit.conn.execute(
+            """
+            SELECT 1 FROM ledger_entries
+            WHERE reverses_key = ? AND entry_kind = ?
+            LIMIT 1
+            """,
+            (original_key, EntryKind.REVERSAL.value),
+        ).fetchone()
+        if already_reversed:
+            raise ValueError(f"Ledger entry already reversed: {original_key}")
+
         orig_d = dict(orig)
         rev_amount = -Decimal(orig_d["amount"])
         rev_proposal = AllocationProposal(

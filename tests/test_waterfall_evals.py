@@ -312,3 +312,90 @@ def test_checkpoint_resume_and_latency_budget() -> None:
     assert first["idempotency_key"] == second["idempotency_key"]
     assert ledger.count() == 1
     assert elapsed_ms < 500
+
+def test_cache_lru_eviction_and_hit_metrics() -> None:
+    from waterfall_agent.cache import VersionedLRUCache
+
+    cache: VersionedLRUCache[str, str] = VersionedLRUCache(max_size=2, corpus_version="v1")
+    cache.put("k1", "v1")
+    cache.put("k2", "v2")
+    assert cache.get("k1") == "v1"  # Refreshes k1; k2 becomes LRU
+    cache.put("k3", "v3")  # Evicts k2
+
+    assert cache.get("k2") is None
+    assert cache.get("k1") == "v1"
+    assert cache.get("k3") == "v3"
+    assert cache.hits == 3
+    assert cache.misses == 1
+
+
+def test_acl_fail_closed_and_wildcard_roles() -> None:
+    from waterfall_agent.acl import AccessPrincipal, authorize_document_access, filter_authorized_docs
+
+    empty_principal = AccessPrincipal(
+        actor_id="ANA-EMPTY",
+        role="analyst",
+        allowed_funds=frozenset(),
+        allowed_lps=frozenset(),
+    )
+    ok, reason = authorize_document_access(empty_principal, "FUND-PE-IV", "LP-001", action="read")
+    assert not ok
+    assert reason == "FUND_SCOPE_DENIED:FUND-PE-IV"
+
+    docs = [
+        {"doc_ref": "NO_META.pdf"},
+        {"doc_ref": "SL_LP001.pdf", "fund_id": "FUND-PE-IV", "lp_id": "LP-001"},
+    ]
+    assert filter_authorized_docs(empty_principal, docs) == []
+
+    controller = AccessPrincipal(
+        actor_id="CTRL-1",
+        role="controller",
+        allowed_funds=frozenset({"*"}),
+        allowed_lps=frozenset({"*"}),
+    )
+    ok_write, reason_write = authorize_document_access(controller, "FUND-PE-IV", "LP-999", action="write")
+    assert ok_write and reason_write == "ALLOWED"
+
+
+@pytest.mark.parametrize(
+    ("lp_bps", "peer_bps", "cap_bps", "expected_flag"),
+    [
+        (25, 25, 50, False),
+        (25, 50, 50, True),
+        (0, 0, 50, False),
+    ],
+)
+def test_mfn_boundary_conditions(lp_bps: int, peer_bps: int, cap_bps: int, expected_flag: bool) -> None:
+    _, eff = ClauseExtractorRAG.detect_mfn_conflict(lp_bps, peer_bps, mfn_cap_bps=cap_bps)
+    assert eff <= cap_bps
+    if expected_flag:
+        assert eff == min(peer_bps, cap_bps)
+
+
+def test_ledger_rejects_double_reversal_and_missing_key() -> None:
+    audit = AuditStore(":memory:")
+    ledger = LedgerWriter(audit)
+    engine = WaterfallEngine()
+    inp = WaterfallInput(
+        fund_id="FUND-PE-IV",
+        period="2026-Q3",
+        gross_proceeds=Decimal("2000000.00"),
+        return_of_capital=Decimal("1000000.00"),
+        hurdle_rate=Decimal("0.08"),
+        carry_rate=Decimal("0.20"),
+        base_mgmt_fee_rate=Decimal("0.0150"),
+        closed_periods=(),
+    )
+    lp = LPCommitment("FUND-PE-IV", "LP-001", Decimal("10000000.00"), fee_discount_bps=25, has_mfn=False)
+    prop = engine.compute_lp_allocation(lp, inp, "CIT-1", "P-REV-1", effective_discount_bps=25)
+    prop.reviewer_id = "CTRL-01"
+
+    posted = ledger.post_entry(prop)
+    ledger.reverse_entry(posted["idempotency_key"], reviewer_id="CTRL-02", reason="First reversal")
+
+    with pytest.raises((ValueError, KeyError, RuntimeError)):
+        ledger.reverse_entry(posted["idempotency_key"], reviewer_id="CTRL-02", reason="Duplicate reversal")
+
+    with pytest.raises((ValueError, KeyError, LookupError)):
+        ledger.reverse_entry("NON_EXISTENT_KEY", reviewer_id="CTRL-02", reason="Missing entry")

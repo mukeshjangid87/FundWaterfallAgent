@@ -14,31 +14,36 @@ Attach or paste the exact local outputs below before final submission.
 
 ```text
 # Paste pytest -v output here
-================================================== test session starts ===================================================
+==================================================================================== test session starts ====================================================================================
 platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0 -- /home/mukeshjangid87/jupyter-proj/venv/bin/python
 cachedir: .pytest_cache
 rootdir: /home/mukeshjangid87/jupyter-proj/FundWaterfallAgent
 configfile: pyproject.toml
 testpaths: tests
 plugins: platformdirs-4.15.1, anyio-4.16.0
-collected 13 items                                                                                                       
+collected 19 items                                                                                                                                                                          
 
-tests/test_waterfall_evals.py::test_pdf_ingestion_and_synonym_retrieval PASSED                                     [  7%]
-tests/test_waterfall_evals.py::test_grounding_verifier_blocks_hallucinated_number_and_page PASSED                  [ 15%]
-tests/test_waterfall_evals.py::test_prompt_injection_detection_and_verifier_block PASSED                           [ 23%]
-tests/test_waterfall_evals.py::test_separation_of_duties_and_state_transition PASSED                               [ 30%]
-tests/test_waterfall_evals.py::test_idempotency_retry_dlq_and_reversal PASSED                                      [ 38%]
-tests/test_waterfall_evals.py::test_red_mcp_tool_blocks_unapproved_write PASSED                                    [ 46%]
-tests/test_waterfall_evals.py::test_decimal_waterfall_and_mfn_cap PASSED                                           [ 53%]
-tests/test_waterfall_evals.py::test_closed_period_routes_to_true_up PASSED                                         [ 61%]
-tests/test_waterfall_evals.py::test_audit_store_append_only_lineage PASSED                                         [ 69%]
-tests/test_waterfall_evals.py::test_acl_rbac_filters_unauthorized_docs PASSED                                      [ 76%]
-tests/test_waterfall_evals.py::test_versioned_lru_cache_invalidation PASSED                                        [ 84%]
-tests/test_waterfall_evals.py::test_stream_recovery_deduplicates_interrupted_chunks PASSED                         [ 92%]
-tests/test_waterfall_evals.py::test_checkpoint_resume_and_latency_budget PASSED                                    [100%]
+tests/test_waterfall_evals.py::test_pdf_ingestion_and_synonym_retrieval PASSED                                                                                                        [  5%]
+tests/test_waterfall_evals.py::test_grounding_verifier_blocks_hallucinated_number_and_page PASSED                                                                                     [ 10%]
+tests/test_waterfall_evals.py::test_prompt_injection_detection_and_verifier_block PASSED                                                                                              [ 15%]
+tests/test_waterfall_evals.py::test_separation_of_duties_and_state_transition PASSED                                                                                                  [ 21%]
+tests/test_waterfall_evals.py::test_idempotency_retry_dlq_and_reversal PASSED                                                                                                         [ 26%]
+tests/test_waterfall_evals.py::test_red_mcp_tool_blocks_unapproved_write PASSED                                                                                                       [ 31%]
+tests/test_waterfall_evals.py::test_decimal_waterfall_and_mfn_cap PASSED                                                                                                              [ 36%]
+tests/test_waterfall_evals.py::test_closed_period_routes_to_true_up PASSED                                                                                                            [ 42%]
+tests/test_waterfall_evals.py::test_audit_store_append_only_lineage PASSED                                                                                                            [ 47%]
+tests/test_waterfall_evals.py::test_acl_rbac_filters_unauthorized_docs PASSED                                                                                                         [ 52%]
+tests/test_waterfall_evals.py::test_versioned_lru_cache_invalidation PASSED                                                                                                           [ 57%]
+tests/test_waterfall_evals.py::test_stream_recovery_deduplicates_interrupted_chunks PASSED                                                                                            [ 63%]
+tests/test_waterfall_evals.py::test_checkpoint_resume_and_latency_budget PASSED                                                                                                       [ 68%]
+tests/test_waterfall_evals.py::test_cache_lru_eviction_and_hit_metrics PASSED                                                                                                         [ 73%]
+tests/test_waterfall_evals.py::test_acl_fail_closed_and_wildcard_roles PASSED                                                                                                         [ 78%]
+tests/test_waterfall_evals.py::test_mfn_boundary_conditions[25-25-50-False] PASSED                                                                                                    [ 84%]
+tests/test_waterfall_evals.py::test_mfn_boundary_conditions[25-50-50-True] PASSED                                                                                                     [ 89%]
+tests/test_waterfall_evals.py::test_mfn_boundary_conditions[0-0-50-False] PASSED                                                                                                      [ 94%]
+tests/test_waterfall_evals.py::test_ledger_rejects_double_reversal_and_missing_key PASSED                                                                                             [100%]
 
-=================================================== 13 passed in 0.17s ===================================================
-```
+==================================================================================== 19 passed in 0.35s =====================================================================================```
 
 ```text
 # Paste run_golden_evals.py output here
