@@ -1,3 +1,11 @@
+"""Maker-checker Human-in-the-Loop (HITL) queue backed by SQLite.
+
+FDE Governance Controls:
+1. Every proposal starts in PENDING_HITL.
+2. Separation of duties (SoD): proposer_id != reviewer_id is strictly enforced.
+3. State machine: only PENDING_HITL items can transition to APPROVED or REJECTED.
+"""
+
 import json
 from datetime import datetime, timezone
 from typing import Optional
@@ -11,12 +19,14 @@ def _utc_now() -> str:
 
 
 class HITLQueue:
+    # REVIEW: Fast path — verify SoD (reviewer_id != proposer_id) and single-directional state transitions.
     """SQLite-backed maker-checker queue enforcing separation of duties and valid state transitions."""
 
     def __init__(self, audit_store: Optional[AuditStore] = None) -> None:
         self.audit = audit_store or AuditStore(":memory:")
 
     def enqueue(self, proposal: AllocationProposal) -> None:
+        """Persist a proposal in PENDING_HITL and record an audit event."""
         now = _utc_now()
         self.audit.conn.execute(
             """
@@ -60,7 +70,10 @@ class HITLQueue:
             raise KeyError(f"Proposal not found in HITL queue: {proposal_id}")
         return dict(row)
 
+    # [FDE-9: Workflow State] Enforces single-directional PENDING_HITL -> APPROVED
+    # transition and strict maker-checker SoD so crashed/replayed runs cannot self-sign.
     def approve(self, proposal_id: str, reviewer_id: str, reason: str = "Verified against citation") -> None:
+        """Approve a PENDING_HITL proposal after enforcing SoD."""
         row = self._get_row(proposal_id)
         if row["status"] != HITLStatus.PENDING_HITL.value:
             raise ValueError(
@@ -88,6 +101,7 @@ class HITLQueue:
         )
 
     def reject(self, proposal_id: str, reviewer_id: str, reason: str) -> None:
+        """Reject a PENDING_HITL proposal after enforcing SoD."""
         row = self._get_row(proposal_id)
         if row["status"] != HITLStatus.PENDING_HITL.value:
             raise ValueError(

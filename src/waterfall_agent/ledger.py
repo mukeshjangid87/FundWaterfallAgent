@@ -1,3 +1,12 @@
+"""Idempotent Red-channel ledger writer with retries, DLQ, and reversals.
+
+FDE Reliability Guarantees:
+- Idempotency: scoped key (fund_id:lp_id:period:entry_kind) prevents duplicate commits.
+- Retries: TransientAdapterError (429/502/timeout) uses bounded exponential backoff.
+- DLQ: PermanentAdapterError (400 schema) and exhausted retries route to dead_letter_queue.
+- Immutability: reverse_entry() posts an offsetting negative REVERSAL instead of deleting.
+"""
+
 import time
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -20,6 +29,7 @@ class PermanentAdapterError(ValueError):
 
 
 class LedgerWriter:
+    # REVIEW: Fast path — scoped idempotency replay, bounded 502 backoff, DLQ on 400, append-only REVERSAL.
     """SQLite-backed idempotent ledger writer with bounded retry, DLQ, and reversal semantics."""
 
     def __init__(self, audit_store: Optional[AuditStore] = None) -> None:
@@ -40,11 +50,13 @@ class LedgerWriter:
         max_retries: int = 3,
         base_backoff_sec: float = 0.01,
     ) -> dict[str, Any]:
+        """Post an allocation idempotently; replay existing record on duplicate key."""
         key = proposal.idempotency_key
         existing = self.audit.conn.execute(
             "SELECT * FROM ledger_entries WHERE idempotency_key = ?", (key,)
         ).fetchone()
         if existing:
+            # Safe replay: preserve original posted_at timestamp and do not re-call adapter.
             return dict(existing)
 
         attempts = 0
@@ -107,6 +119,7 @@ class LedgerWriter:
         reviewer_id: str,
         reason: str,
     ) -> dict[str, Any]:
+        """Post an offsetting negative REVERSAL entry referencing original_key."""
         orig = self.audit.conn.execute(
             "SELECT * FROM ledger_entries WHERE idempotency_key = ?", (original_key,)
         ).fetchone()
@@ -137,6 +150,7 @@ class LedgerWriter:
         message: str,
         attempts: int,
     ) -> None:
+        """Record failed writes in dead_letter_queue for controller triage."""
         self.audit.conn.execute(
             """
             INSERT INTO dead_letter_queue (

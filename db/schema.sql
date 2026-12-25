@@ -1,3 +1,5 @@
+-- SQLite audit & state schema for FundWaterfallAgent.
+-- FDE Note: Enforces foreign keys, scoped idempotency via PRIMARY KEY, and append-only auditability.
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS funds (
@@ -54,7 +56,7 @@ CREATE TABLE IF NOT EXISTS hitl_queue (
 );
 
 CREATE TABLE IF NOT EXISTS ledger_entries (
-    idempotency_key TEXT PRIMARY KEY,
+    idempotency_key TEXT PRIMARY KEY, -- Scoped: fund_id:lp_id:period:entry_kind
     proposal_id TEXT NOT NULL,
     fund_id TEXT NOT NULL,
     lp_id TEXT NOT NULL,
@@ -63,7 +65,7 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
     amount TEXT NOT NULL,
     citation_id TEXT NOT NULL,
     reviewer_id TEXT NOT NULL,
-    reverses_key TEXT,
+    reverses_key TEXT,               -- Links REVERSAL entries back to original ledger entry
     reversal_reason TEXT,
     posted_at TEXT NOT NULL
 );

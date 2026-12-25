@@ -1,59 +1,35 @@
-# FundWaterfallAgent
+# FundWaterfallAgent (v3.0.0)
 
-Deterministic-first **Fund Waterfall & LP Covenant Agent** for alternative asset manager GCCs—ingesting multi-page PDFs (LPAs, side letters, MFN elections, and quarterly financials) over read-only **Green** tools, chunking and retrieving relevant passages with synonym expansion, verifying grounded citations against source chunks, running exact `Decimal` waterfall math, enforcing maker-checker `PENDING_HITL` governance in SQLite, and posting idempotent/reversible entries behind write-gated **Red** tools.
+Deterministic-first **Fund Waterfall & LP Covenant Agent** for alternative asset manager GCCs. LLMs extract and propose; pure-`Decimal` code computes; humans approve via maker-checker HITL; and `RED_WRITE_GATED` ledger writes fail closed unless idempotent and signed.
 
-## Component Responsibilities
+## Architecture
 
-| Layer | Components | Key Invariant |
-| :--- | :--- | :--- |
-| **Perception (Green)** | PDF ingestion (`pypdf`), `ClauseExtractorRAG`, synonym-expanded retriever (`offline` / `llm`) | Reads unstructured PDFs and surfaces grounded citations only—never computes math, approves, or mutates state. |
-| **Deterministic Gate** | `verify_citation_grounding()`, `detect_prompt_injection()`, `WaterfallEngine`, `HITLQueue` | Blocks hallucinated numbers/pages and prompt injections; evaluates `bps`, MFN caps, and closed-period `TRUE_UP` in `Decimal` (`ROUND_HALF_UP`); enforces `proposer_id != reviewer_id`. |
-| **Execution (Red)** | `MCPTool` boundary guard, `LedgerWriter`, SQLite (`ledger_entries`, `dead_letter_queue`, `audit_events`) | Blocks unapproved writes (`PermissionError`), retries transient failures with backoff, routes permanent schema errors to DLQ, prevents duplicates via scoped idempotency keys, and uses `reverse_entry()` instead of deletes. |
-| **Verification & Telemetry** | `tests/test_waterfall_evals.py`, `RunTelemetry` (`audit_events`) | Covers grounding checks, prompt-injection defense, maker-checker SoD, retries/DLQ, reversals, and records `input_tokens`, `output_tokens`, `latency_ms`, `prompt_hash`, and `chunk_hashes`. |
-
-## Quickstart
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
-
-# Optional: only needed for --mode llm
-pip install -e ".[llm]"
-cp .env.example .env   # set ANTHROPIC_API_KEY (auto-loaded from repo root)
+```text
+PDFs (LPA / Side Letter / MFN / Q2 Financials)
+  -> [GREEN_READ_ONLY] RAG + ACL + Versioned LRU Cache + Grounding Verifier
+  -> WaterfallEngine (Decimal ROUND_HALF_UP, MFN cap, closed-period TRUE_UP)
+  -> HITLQueue (PENDING_HITL, SoD: proposer_id != reviewer_id) + AuditStore
+  -> [RED_WRITE_GATED] LedgerWriter (Idempotency-Key, retries, DLQ, REVERSAL)
 ```
 
-### Run Tests & Realtime Demo
+## Quick Start
 
 ```bash
-# Run pytest eval suite (offline, 0 tokens)
-python -m pytest -v
-
-# Run demo in offline mode (default, 0 tokens)
+cp .env.example .env
+pip install -e ".[api,dev]"
+python -m pytest -v                                   # 13 unit & adversarial tests
+PYTHONPATH=src python scripts/run_golden_evals.py     # 35-case golden eval scorecard
 PYTHONPATH=src python scripts/demo_realtime.py --mode offline
-
-# Run demo in live LLM mode (loads ANTHROPIC_API_KEY & CLAUDE_MODEL from .env)
-PYTHONPATH=src python scripts/demo_realtime.py --mode llm
 ```
 
-## Token Usage & Chunking
+## Scope & Known Limitations
+- **Out of scope (v3.0.0):** Scanned/OCR PDFs, automated outbound wire/ACH release, and full multi-entity ERP connectors.
+- **Pilot trade-offs:** In-memory mock ledger (`services/mock_ledger_api.py`), static `X-API-Key` auth (GA: OIDC/JWT + mTLS), and SQLite default (GA: PostgreSQL + `pgvector`). See `DECISIONS.md` (ADR-007).
 
-| Parameter | Value | Notes |
-| :--- | :--- | :--- |
-| **Chunk size / overlap** | `900` / `150` chars | Preserves full clauses and prevents cutoffs on `bps` / percentages |
-| **Retrieval fan-out** | 4 queries × `top_k=3` (deduplicated) | Uses keyword + synonym expansion (`offset` ↔ `discount`, `pref` ↔ `hurdle`) |
-| **Offline mode** | `0` tokens | Purely local deterministic extraction |
-| **LLM mode** | ~`1,100–2,400` in + ~`350–700` out (`max_tokens=1200`) | Single Messages API call; exact counts logged to `audit_events` |
-
-## Out of Scope (v1)
-
-* **Scanned PDF OCR:** v1 uses `pypdf` for text-based PDFs; scanned/image PDFs require upstream OCR preprocessing (e.g., Textract/DocAI/Tesseract).
-* **Vector / Embedding Search & Rerankers:** v1 uses zero-dependency keyword + synonym retrieval; production should upgrade to hybrid BM25 + dense vector search with cross-encoder reranking.
-* **Multi-Node Distributed Locking:** v1 persists to SQLite (`UNIQUE` constraints + transactions); multi-region production deployments should use PostgreSQL with row-level locks.
-* **Live eFront/Investran Network Adapters:** v1 simulates adapter failures via injectable hooks (`TransientAdapterError` / `PermanentAdapterError`) rather than holding live vendor credentials.
-* **Downstream Wire Releases & Tax Filings:** Final cash wires, core fund-structure/PRD rewrites, and K-1 tax filings remain manual downstream processes.
-
-## Design Decisions & License
-
-* See [DECISIONS.md](DECISIONS.md) for ADRs (ADR-001 through ADR-007).
-* MIT License — see [LICENSE](LICENSE).
+## Documentation
+- [SCOPING.md](SCOPING.md) — Problem statement, target KPIs, and rollout phases
+- [DECISIONS.md](DECISIONS.md) — ADR-001 through ADR-007 and Pilot vs. GA matrix
+- [docs/API.md](docs/API.md) — FastAPI endpoints and `curl` walkthrough
+- [docs/EVALS.md](docs/EVALS.md) — 35-case golden evals and 13-test inventory
+- [docs/FDE_SCORECARD.md](docs/FDE_SCORECARD.md) — 12-item FDE challenge mapping
+- [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md) — Local verification log

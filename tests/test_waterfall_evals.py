@@ -1,3 +1,5 @@
+"""Unit and adversarial evaluation suite for FundWaterfallAgent."""
+
 from decimal import Decimal
 from pathlib import Path
 
@@ -31,7 +33,6 @@ def test_pdf_ingestion_and_synonym_retrieval() -> None:
     pdf_count, chunk_count = rag.ingest_directory(DOCS_DIR)
     assert pdf_count == 4
     assert chunk_count >= 14
-    # Paraphrase query ("management fee offset") should retrieve the side letter via synonym map
     hits = rag.retrieve("management fee offset LP-001", top_k=3)
     assert any(c.doc_ref == "SL_LP001.pdf" for c in hits)
 
@@ -105,14 +106,12 @@ def test_separation_of_duties_and_state_transition() -> None:
     prop = engine.compute_lp_allocation(lp, inp, "CIT-MFN-001", "P-SOD-1", effective_discount_bps=50)
     queue.enqueue(prop)
 
-    # Proposer cannot approve own proposal
     with pytest.raises(PermissionError):
         queue.approve("P-SOD-1", reviewer_id=prop.proposer_id)
 
     queue.reject("P-SOD-1", reviewer_id="CTRL-01", reason="Missing CFO signoff")
     assert queue.get_status("P-SOD-1") == HITLStatus.REJECTED
 
-    # Cannot approve an already REJECTED item
     with pytest.raises(ValueError):
         queue.approve("P-SOD-1", reviewer_id="CTRL-02")
 
@@ -135,7 +134,6 @@ def test_idempotency_retry_dlq_and_reversal() -> None:
     prop = engine.compute_lp_allocation(lp, inp, "CIT-MFN-001", "P-IDEM-1", effective_discount_bps=50)
     prop.reviewer_id = "CTRL-01"
 
-    # Transient failure twice, succeeds on 3rd attempt
     calls = {"n": 0}
     def flaky_adapter(_p):
         calls["n"] += 1
@@ -148,12 +146,10 @@ def test_idempotency_retry_dlq_and_reversal() -> None:
     assert ledger.count() == 1
     assert first["posted_at"] == second["posted_at"]
 
-    # Reversal posts offsetting negative entry (never deletes history)
     rev = ledger.reverse_entry(first["idempotency_key"], reviewer_id="CTRL-02", reason="Restated proceeds")
     assert Decimal(rev["amount"]) == -Decimal(first["amount"])
     assert ledger.count() == 2
 
-    # Permanent schema error routes straight to DLQ
     bad_prop = engine.compute_lp_allocation(lp, inp, "CIT-MFN-001", "P-DLQ-1", effective_discount_bps=50)
     bad_prop.period = "2026-Q3"
     def bad_schema(_p):
@@ -169,3 +165,150 @@ def test_red_mcp_tool_blocks_unapproved_write() -> None:
     red_tool = MCPTool("post_ledger_entry", MCPBadge.RED_WRITE_GATED, ledger.post_entry)
     with pytest.raises(PermissionError):
         red_tool.invoke(None, hitl_approved=False)
+
+
+def test_decimal_waterfall_and_mfn_cap() -> None:
+    """Verify exact Decimal ROUND_HALF_UP waterfall math and MFN cap enforcement."""
+    engine = WaterfallEngine()
+    inp = WaterfallInput(
+        fund_id="FUND-PE-IV",
+        period="2026-Q3",
+        gross_proceeds=Decimal("2000000.00"),
+        return_of_capital=Decimal("1000000.00"),
+        hurdle_rate=Decimal("0.08"),
+        carry_rate=Decimal("0.20"),
+        base_mgmt_fee_rate=Decimal("0.0150"),
+        closed_periods=("2026-Q1", "2026-Q2"),
+    )
+    lp = LPCommitment(
+        "FUND-PE-IV",
+        "LP-001",
+        Decimal("10000000.00"),
+        fee_discount_bps=25,
+        has_mfn=True,
+        mfn_cap_bps=50,
+    )
+    # Even if peer discount is 120 bps, MFN cap clamps effective discount to 50 bps.
+    prop = engine.compute_lp_allocation(
+        lp, inp, "CIT-MFN-001", "P-MATH-1", effective_discount_bps=120
+    )
+    assert prop.amount == Decimal("423000.00")
+    assert "MFN_OVERRIDE_APPLIED" in prop.risk_flags
+
+
+def test_closed_period_routes_to_true_up() -> None:
+    """Closed quarters must stage as TRUE_UP instead of mutating DISTRIBUTION entries."""
+    engine = WaterfallEngine()
+    lp = LPCommitment("FUND-PE-IV", "LP-001", Decimal("10000000.00"), fee_discount_bps=25, has_mfn=True)
+    inp_closed = WaterfallInput(
+        fund_id="FUND-PE-IV",
+        period="2026-Q2",
+        gross_proceeds=Decimal("2000000.00"),
+        return_of_capital=Decimal("1000000.00"),
+        hurdle_rate=Decimal("0.08"),
+        carry_rate=Decimal("0.20"),
+        base_mgmt_fee_rate=Decimal("0.0150"),
+        closed_periods=("2026-Q1", "2026-Q2"),
+    )
+    prop = engine.compute_lp_allocation(lp, inp_closed, "CIT-MFN-001", "P-CLOSED-1", effective_discount_bps=50)
+    assert prop.entry_kind.value == "TRUE_UP"
+    assert "CLOSED_PERIOD_TRUE_UP" in prop.risk_flags
+
+
+def test_audit_store_append_only_lineage() -> None:
+    """Verify AuditStore preserves chronological event lineage and payload fields."""
+    audit = AuditStore(":memory:")
+    audit.log_event(
+        event_type="EXTRACTION_COMPLETED",
+        proposal_id="P-AUD-1",
+        actor_id="AGENT-WF-01",
+        model_id="deterministic-offline",
+        prompt_hash="offline",
+        chunk_hashes=["h1", "h2"],
+        input_tokens=0,
+        output_tokens=0,
+        latency_ms=1,
+        payload={"citation_count": 4},
+    )
+    events = audit.list_events("EXTRACTION_COMPLETED")
+    assert len(events) == 1
+    assert events[0]["proposal_id"] == "P-AUD-1"
+    assert events[0]["model_id"] == "deterministic-offline"
+
+
+def test_acl_rbac_filters_unauthorized_docs() -> None:
+    from waterfall_agent.acl import AccessPrincipal, authorize_document_access, filter_authorized_docs
+
+    analyst = AccessPrincipal(
+        actor_id="ANA-1",
+        role="analyst",
+        allowed_funds=frozenset({"FUND-PE-IV"}),
+        allowed_lps=frozenset({"LP-001"}),
+    )
+    ok, _ = authorize_document_access(analyst, "FUND-PE-IV", "LP-001", action="read")
+    assert ok
+    denied, reason = authorize_document_access(analyst, "FUND-PE-IV", "LP-999", action="read")
+    assert not denied and "LP_SCOPE_DENIED" in reason
+    write_denied, _ = authorize_document_access(analyst, "FUND-PE-IV", "LP-001", action="write")
+    assert not write_denied
+
+    docs = [
+        {"doc_ref": "SL_LP001.pdf", "fund_id": "FUND-PE-IV", "lp_id": "LP-001"},
+        {"doc_ref": "SL_LP999.pdf", "fund_id": "FUND-PE-IV", "lp_id": "LP-999"},
+    ]
+    visible = filter_authorized_docs(analyst, docs)
+    assert [d["doc_ref"] for d in visible] == ["SL_LP001.pdf"]
+
+
+def test_versioned_lru_cache_invalidation() -> None:
+    from waterfall_agent.cache import VersionedLRUCache
+
+    cache: VersionedLRUCache[str, str] = VersionedLRUCache(max_size=2, corpus_version="v1")
+    cache.put("q1", "hit-v1")
+    assert cache.get("q1") == "hit-v1"
+    cache.invalidate_all("v2")
+    assert cache.get("q1") is None
+    assert cache.misses == 1
+
+
+def test_stream_recovery_deduplicates_interrupted_chunks() -> None:
+    from waterfall_agent.streaming import StreamRecoveryBuffer
+
+    buf = StreamRecoveryBuffer(stream_id="STR-1")
+    assert buf.ingest_frame(1, "{\"citation_id\":")
+    assert buf.ingest_frame(2, " \"CIT-1\"")
+    assert not buf.ingest_frame(2, " DUPLICATE")
+    assert buf.ingest_frame(3, "}", is_final=True)
+    assert buf.completed
+    assert buf.last_seq == 3
+    assert buf.assemble() == '{"citation_id": "CIT-1"}'
+
+
+def test_checkpoint_resume_and_latency_budget() -> None:
+    import time
+
+    audit = AuditStore(":memory:")
+    ledger = LedgerWriter(audit)
+    engine = WaterfallEngine()
+    inp = WaterfallInput(
+        fund_id="FUND-PE-IV",
+        period="2026-Q2",
+        gross_proceeds=Decimal("2000000.00"),
+        return_of_capital=Decimal("1000000.00"),
+        hurdle_rate=Decimal("0.08"),
+        carry_rate=Decimal("0.20"),
+        base_mgmt_fee_rate=Decimal("0.0150"),
+        closed_periods=("2026-Q1", "2026-Q2"),
+    )
+    lp = LPCommitment("FUND-PE-IV", "LP-001", Decimal("10000000.00"), fee_discount_bps=25, has_mfn=True)
+    prop = engine.compute_lp_allocation(lp, inp, "CIT-MFN-001", "P-RES-1", effective_discount_bps=50)
+    prop.reviewer_id = "CTRL-01"
+
+    t0 = time.perf_counter()
+    first = ledger.post_entry(prop)
+    # Simulate crash recovery replay: must not duplicate entry
+    second = ledger.post_entry(prop)
+    elapsed_ms = (time.perf_counter() - t0) * 1000
+    assert first["idempotency_key"] == second["idempotency_key"]
+    assert ledger.count() == 1
+    assert elapsed_ms < 500

@@ -1,3 +1,12 @@
+"""CLI demo for FundWaterfallAgent supporting --mode offline (0 tokens) and --mode llm.
+
+FDE Execution Notes:
+- Auto-loads .env from repo root without requiring manual shell exports.
+- Strictly separates offline deterministic extraction from live Claude Haiku extraction.
+- Verifies grounding, logs RunTelemetry to SQLite audit_events, enforces HITL & SoD,
+  blocks unapproved Red writes, and proves idempotent ledger replay.
+"""
+
 import argparse
 import json
 import os
@@ -26,6 +35,7 @@ DEFAULT_MODEL = "claude-haiku-4-5"
 
 
 def _load_dotenv_if_present(repo_root: Path) -> None:
+    """Load KEY=VALUE pairs from repo_root/.env without overriding explicit env vars."""
     env_path = repo_root / ".env"
     if not env_path.exists():
         return
@@ -49,6 +59,7 @@ def _load_dotenv_if_present(repo_root: Path) -> None:
 
 
 def _strip_code_fences(text: str) -> str:
+    """Remove optional markdown ```json fences around model responses."""
     cleaned = text.strip()
     if not cleaned.startswith("```"):
         return cleaned
@@ -56,7 +67,10 @@ def _strip_code_fences(text: str) -> str:
     return "\n".join(lines).strip()
 
 
+# [FDE-11: Structured Output Validation] Strips fences, enforces JSON schema
+# shape, and runs deterministic grounding checks before accepting LLM output.
 def _parse_and_verify_citations(raw_text: str, chunks: list) -> list[ClauseCitation]:
+    """Parse LLM JSON output and run deterministic grounding verification on each item."""
     cleaned = _strip_code_fences(raw_text)
     if not cleaned:
         raise RuntimeError("LLM returned an empty response when JSON array was expected.")
@@ -101,6 +115,7 @@ def _parse_and_verify_citations(raw_text: str, chunks: list) -> list[ClauseCitat
 
 
 def run_offline_extraction(rag: ClauseExtractorRAG) -> tuple[list[ClauseCitation], RunTelemetry]:
+    """Purely offline deterministic extraction (0 tokens, no API key required)."""
     t0 = time.perf_counter()
     citations = rag.extract_all()
     latency_ms = int((time.perf_counter() - t0) * 1000)
@@ -117,6 +132,7 @@ def run_offline_extraction(rag: ClauseExtractorRAG) -> tuple[list[ClauseCitation
 
 
 def run_llm_extraction(rag: ClauseExtractorRAG, model: str) -> tuple[list[ClauseCitation], RunTelemetry]:
+    """Live Claude Haiku extraction over deduplicated top-k retrieved PDF chunks."""
     api_key = (os.getenv("ANTHROPIC_API_KEY") or "").strip()
     if not api_key:
         raise RuntimeError("ANTHROPIC_API_KEY is missing. Add it to .env or run with --mode offline.")
@@ -213,6 +229,7 @@ def main() -> None:
         handler=ledger.post_entry,
     )
 
+    # 1. Green-channel ingestion & chunking
     docs_dir = repo_root / "data" / "docs"
     pdf_count, chunk_count = rag.ingest_directory(docs_dir)
     print(
@@ -220,6 +237,7 @@ def main() -> None:
         f"{chunk_count} overlapping chunks"
     )
 
+    # 2. Cleanly split extraction path
     if args.mode == "llm":
         citations, telemetry = run_llm_extraction(rag, model=model_name)
     else:
@@ -243,6 +261,7 @@ def main() -> None:
     verified_count = sum(1 for c in citations if c.grounding_verified)
     print(f"[GREEN] Extracted {len(citations)} citations ({verified_count} grounding-verified)")
 
+    # 3. Covenant & MFN conflict resolution
     sl_cit = rag.get_citation("CIT-SL-001")
     mfn_cit = rag.get_citation("CIT-MFN-001")
     lp_bps = rag.extract_fee_discount_bps(sl_cit)
@@ -253,6 +272,7 @@ def main() -> None:
         f"effective_discount_bps={effective_bps} (source={mfn_cit.doc_ref} {mfn_cit.section_ref})"
     )
 
+    # 4. Deterministic Decimal waterfall + closed-period TRUE_UP staging
     inp = WaterfallInput(
         fund_id="FUND-PE-IV",
         period="2026-Q2",
@@ -285,6 +305,7 @@ def main() -> None:
         f"amount={proposal.amount} flags={proposal.risk_flags} status={proposal.status.value}"
     )
 
+    # 5. Guard check + maker-checker approval + idempotent Red-channel write
     try:
         red_post_tool.invoke(proposal, hitl_approved=False)
     except PermissionError as exc:

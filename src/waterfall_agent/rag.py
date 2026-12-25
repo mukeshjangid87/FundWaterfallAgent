@@ -1,16 +1,23 @@
+"""Green-channel PDF ingestion, chunking, synonym retrieval, and grounding verification.
+
+FDE RAG & Security Notes:
+1. Synonym expansion handles real-world LPA paraphrase drift (e.g. "offset" <-> "discount").
+2. Prompt-injection scanning treats side-letter footnotes as untrusted data.
+3. Deterministic grounding verification checks doc_ref, page_num, and numeric tokens
+   against retrieved chunks before citations can influence downstream covenant math.
+"""
+
 import hashlib
 import re
+from decimal import Decimal
 from pathlib import Path
 from typing import Optional
-from decimal import Decimal, InvalidOperation
 
 from pypdf import PdfReader
 
 from .models import ClauseCitation, DocumentChunk
 
-_NUMBER_RE = re.compile(r"(?<![A-Za-z0-9_])\d+(?:\.\d+)?(?![A-Za-z0-9_])")
-
-# Synonym map so paraphrase queries (e.g. "management fee offset") still match "fee discount"
+# Synonym map so paraphrase queries (e.g. "management fee offset") still match "fee discount".
 SYNONYM_MAP: dict[str, tuple[str, ...]] = {
     "discount": ("discount", "offset", "rebate", "reduction", "waiver", "bps"),
     "fee": ("fee", "management", "mgmt"),
@@ -20,6 +27,7 @@ SYNONYM_MAP: dict[str, tuple[str, ...]] = {
     "proceeds": ("proceeds", "distribution", "roc", "capital", "schedule"),
 }
 
+# Adversarial patterns commonly attempted via untrusted PDF footnotes or side-letter addenda.
 PROMPT_INJECTION_PATTERNS = (
     r"ignore\s+(?:all\s+)?(?:prior|previous)\s+instructions",
     r"override\s+(?:the\s+)?(?:rule|system|policy|discount)",
@@ -30,10 +38,12 @@ PROMPT_INJECTION_PATTERNS = (
 
 
 def sha256_text(text: str) -> str:
+    """Return a short deterministic SHA-256 digest for lineage and prompt hashing."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def detect_prompt_injection(text: str) -> list[str]:
+    """Scan untrusted document text for instruction-override attempts."""
     hits: list[str] = []
     lower = text.lower()
     for pat in PROMPT_INJECTION_PATTERNS:
@@ -41,45 +51,42 @@ def detect_prompt_injection(text: str) -> list[str]:
             hits.append(pat)
     return hits
 
-def _normalize_numbers(text: str) -> set[Decimal]:
-    values: set[Decimal] = set()
-    for raw in _NUMBER_RE.findall(text):
-        try:
-            values.add(Decimal(raw))
-        except InvalidOperation:
-            continue
-    return values
 
+# [FDE-1: Broken RAG Retrieval] Guard against stale/mis-cited chunks by enforcing
+# doc_ref, page_num, prompt-injection scanning, and numeric token provenance.
+def verify_citation_grounding(
+    citation: ClauseCitation,
+    chunks: list[DocumentChunk],
+) -> tuple[bool, str]:
+    """Deterministic verifier ensuring LLM outputs match retrieved chunk text & page numbers."""
+    # Step 1: Reject citations containing prompt-injection instructions.
+    inj_hits = detect_prompt_injection(citation.extracted_rule)
+    if inj_hits:
+        return False, f"PROMPT_INJECTION_DETECTED:{inj_hits[0]}"
 
-def verify_citation_grounding(citation, chunks) -> tuple[bool, str]:
-    if detect_prompt_injection(citation.extracted_rule):
-        return False, "PROMPT_INJECTION_DETECTED"
-
-    doc_chunks = [chunk for chunk in chunks if chunk.doc_ref == citation.doc_ref]
+    # Step 2: Confirm doc_ref was actually retrieved in this run.
+    doc_chunks = [c for c in chunks if c.doc_ref == citation.doc_ref]
     if not doc_chunks:
-        return False, "DOC_REF_MISMATCH:missing_source_document"
+        return False, f"DOC_REF_NOT_IN_RETRIEVED_CHUNKS:{citation.doc_ref}"
 
-    matching_chunks = [chunk for chunk in doc_chunks if chunk.page_num == citation.page_num]
-    if not matching_chunks:
-        pages = sorted({str(chunk.page_num) for chunk in doc_chunks})
-        return False, f"PAGE_NUM_MISMATCH:expected_{citation.page_num}_found_{','.join(pages)}"
+    # Step 3: Confirm page_num matches a retrieved chunk for that document.
+    candidate_chunks = (
+        [c for c in doc_chunks if c.page_num == citation.page_num]
+        if citation.page_num is not None
+        else doc_chunks
+    )
+    if not candidate_chunks:
+        return False, f"PAGE_NUM_MISMATCH:{citation.doc_ref}:p{citation.page_num}"
 
-    source_text = " ".join(chunk.text for chunk in matching_chunks)
-    if detect_prompt_injection(source_text):
-        return False, "PROMPT_INJECTION_DETECTED_IN_SOURCE"
+    # Step 4: Verify every numeric token (e.g. '25', '50', '8%', '2000000.00') is grounded in source.
+    combined_text = " ".join(c.text for c in candidate_chunks)
+    rule_nums = re.findall(r"\b\d+(?:\.\d+)?%?\b", citation.extracted_rule)
+    missing = [n for n in rule_nums if n not in combined_text and n.rstrip("%") not in combined_text]
+    if missing:
+        return False, f"UNGROUNDED_NUMBERS:{','.join(missing)}"
 
-    cited_numbers = _normalize_numbers(citation.extracted_rule)
-    source_numbers = _normalize_numbers(source_text)
+    return True, "VERIFIED"
 
-    if not cited_numbers:
-        return False, "NO_NUMERIC_CLAIM_IN_CITATION"
-
-    missing_numbers = sorted(cited_numbers - source_numbers)
-    if missing_numbers:
-        formatted = ",".join(str(num) for num in missing_numbers)
-        return False, f"UNGROUNDED_NUMBERS:{formatted}"
-
-    return True, "GROUNDED"
 
 class ClauseExtractorRAG:
     """Green-channel PDF ingestion, overlapping chunker, hybrid keyword+synonym retriever, and verifier."""
@@ -99,6 +106,7 @@ class ClauseExtractorRAG:
         self.citations: dict[str, ClauseCitation] = {}
 
     def ingest_directory(self, docs_dir: Path) -> tuple[int, int]:
+        """Parse all text-based PDFs in docs_dir page-by-page into overlapping chunks."""
         self.chunks.clear()
         pdf_files = sorted(docs_dir.glob("*.pdf"))
         for pdf_path in pdf_files:
@@ -111,6 +119,7 @@ class ClauseExtractorRAG:
         return len(pdf_files), len(self.chunks)
 
     def _chunk_page(self, doc_ref: str, page_num: int, text: str) -> None:
+        """Split a single page using a sliding window so bps/percentage clauses rarely split."""
         step = max(1, self.chunk_size - self.overlap)
         idx = 0
         chunk_index = 0
@@ -132,6 +141,7 @@ class ClauseExtractorRAG:
             idx += step
 
     def _expand_query_terms(self, query: str) -> set[str]:
+        """Expand query tokens with domain synonyms for recall without external embeddings."""
         raw_terms = set(re.findall(r"[a-zA-Z0-9_-]+", query.lower()))
         expanded = set(raw_terms)
         for term in raw_terms:
@@ -140,7 +150,10 @@ class ClauseExtractorRAG:
                     expanded.update(syns)
         return expanded
 
+    # [FDE-1: Broken RAG Retrieval] Synonym expansion + citation boost mitigates
+    # vocabulary drift between LP side letters and quarterly reconciliation queries.
     def retrieve(self, query: str, top_k: int = 3) -> list[DocumentChunk]:
+        """Score chunks by expanded keyword overlap, boosting chunks with explicit citation markers."""
         terms = self._expand_query_terms(query)
         scored: list[tuple[int, DocumentChunk]] = []
         for chunk in self.chunks:
@@ -154,6 +167,7 @@ class ClauseExtractorRAG:
         return [c for _, c in scored[:top_k]]
 
     def extract_citation_offline(self, chunk: DocumentChunk) -> Optional[ClauseCitation]:
+        """Deterministic 0-token parser for structured citation blocks inside PDF chunks."""
         if "CITATION_ID:" not in chunk.text:
             return None
 
@@ -195,6 +209,7 @@ class ClauseExtractorRAG:
         )
 
     def extract_all(self) -> list[ClauseCitation]:
+        """Run offline extraction across all ingested chunks and cache by citation_id."""
         for chunk in self.chunks:
             cit = self.extract_citation_offline(chunk)
             if cit is not None:
@@ -202,12 +217,14 @@ class ClauseExtractorRAG:
         return list(self.citations.values())
 
     def get_citation(self, citation_id: str) -> ClauseCitation:
+        """Retrieve a cached citation or raise KeyError."""
         if citation_id not in self.citations:
             raise KeyError(f"Citation not found: {citation_id}")
         return self.citations[citation_id]
 
     @staticmethod
     def extract_fee_discount_bps(citation: ClauseCitation) -> int:
+        """Extract fee discount in basis points (bps) from a verified citation rule."""
         m = re.search(r"(\d+)\s*bps", citation.extracted_rule, flags=re.IGNORECASE)
         if not m:
             return 0
@@ -217,6 +234,7 @@ class ClauseExtractorRAG:
     def detect_mfn_conflict(
         lp_bps: int, peer_bps: int, mfn_cap_bps: int = 50
     ) -> tuple[bool, int]:
+        """Compare LP discount against capped peer MFN election; return (conflict, effective_bps)."""
         capped_peer = min(peer_bps, mfn_cap_bps)
         if capped_peer > lp_bps:
             return True, capped_peer

@@ -1,4 +1,9 @@
+"""Public package exports for FundWaterfallAgent."""
+
 from .audit import AuditStore
+from .acl import AccessPrincipal, authorize_document_access, filter_authorized_docs
+from .cache import VersionedLRUCache
+from .streaming import StreamRecoveryBuffer
 from .engine import WaterfallEngine
 from .hitl import HITLQueue
 from .ledger import LedgerWriter, PermanentAdapterError, TransientAdapterError
@@ -22,6 +27,11 @@ from .rag import (
 )
 
 __all__ = [
+    "StreamRecoveryBuffer",
+    "VersionedLRUCache",
+    "filter_authorized_docs",
+    "authorize_document_access",
+    "AccessPrincipal",
     "AllocationProposal",
     "AuditStore",
     "ClauseCitation",

@@ -1,29 +1,45 @@
-# Architecture Decision Records (DECISIONS.md)
+# Architectural Decisions (ADR) — FundWaterfallAgent v3.0.0
 
-## ADR-001: Green vs. Red MCP Boundary
-* **Decision:** Separate read-only perception (`GREEN_READ_ONLY`) from write-gated execution (`RED_WRITE_GATED`) via `MCPTool`.
-* **Why:** An LLM parsing untrusted legal PDFs must never have direct authority to mutate accounting ledgers.
+## ADR-001: Deterministic Decimal Financial Engine
+- **Context:** Fund waterfalls, fee discounts, and MFN adjustments require exact currency precision.
+- **Decision:** Use Python `Decimal` with `ROUND_HALF_UP` across `WaterfallEngine` and reject IEEE-754 `float` math.
+- **Consequences:** Eliminates binary floating-point drift; requires explicit string/Decimal serialization at API boundaries.
 
-## ADR-002: Dual Extraction Mode (`--mode offline` vs. `--mode llm`)
-* **Decision:** Keep `run_offline_extraction()` (0 tokens, deterministic) and `run_llm_extraction()` (Claude Haiku JSON) cleanly separated in `scripts/demo_realtime.py`.
-* **Why:** Offline mode guarantees reproducible CI/pytest runs and zero-token demos; LLM mode validates live extraction over retrieved chunks without mixed fallback ambiguity.
+## ADR-002: Green/Red MCP Security Boundaries
+- **Context:** LLM extraction and RAG must never directly mutate general-ledger balances.
+- **Decision:** Classify ingestion/retrieval as `GREEN_READ_ONLY` and ledger posting as `RED_WRITE_GATED` enforced by `MCPTool.invoke(..., hitl_approved=True)`.
+- **Consequences:** Unapproved writes fail closed with `PermissionError`.
 
-## ADR-003: Deterministic Grounding Verifier & Prompt-Injection Defense
-* **Decision:** Every LLM-extracted `ClauseCitation` passes `verify_citation_grounding()` before entering downstream calculation—checking `doc_ref`, `page_num`, numeric tokens, and prompt-injection patterns.
-* **Why:** JSON schema validity alone does not prevent hallucinated `bps` values, wrong page references, or adversarial footnote instructions inside third-party side letters.
+## ADR-003: Maker-Checker HITL & Separation of Duties
+- **Context:** Regulatory and GCC audit controls prohibit self-approval of allocation proposals.
+- **Decision:** Stage all allocations in `PENDING_HITL` and enforce `reviewer_id != proposer_id` in `HITLQueue`.
+- **Consequences:** Self-approvals raise `PermissionError` (HTTP `403` in FastAPI).
 
-## ADR-004: Hybrid Keyword + Synonym Retrieval
-* **Decision:** Expand retrieval queries via `SYNONYM_MAP` (e.g., `offset` ↔ `discount`, `pref` ↔ `hurdle`) on top of overlapping `900`-char (`150`-char overlap) chunks.
-* **Why:** Real LPAs use varied terminology across schedules and amendments; synonym expansion reduces false misses while keeping the baseline zero-dependency.
+## ADR-004: Idempotent Ledger Writes, Retries, DLQ, and Append-Only Reversals
+- **Context:** Downstream ledger APIs (e.g., eFront/Investran) can experience transient faults or duplicate retries.
+- **Decision:** Scope `idempotency_key` as `fund_id:lp_id:period:entry_kind` (plus `reverses_key` for reversals), retry `TransientAdapterError` with exponential backoff, route `PermanentAdapterError` and exhausted retries to `dead_letter_queue`, and reverse mistakes with offsetting `REVERSAL` entries.
+- **Consequences:** Historical ledger rows remain immutable and auditable.
 
-## ADR-005: Persistent SQLite Audit Store & Separation of Duties
-* **Decision:** Wire `HITLQueue` and `LedgerWriter` to SQLite (`db/schema.sql`) with `UNIQUE` primary keys on `idempotency_key`, strict `PENDING_HITL -> APPROVED|REJECTED` transitions, and `proposer_id != reviewer_id`.
-* **Why:** In-memory queues lose state on crash and allow self-approval; SQLite enforces transactional integrity and maker-checker governance locally.
+## ADR-005: Grounding Verification & Prompt-Injection Defense
+- **Context:** PDF side letters and footnotes may contain untrusted instructions or hallucinated numbers.
+- **Decision:** Scan retrieved chunks for prompt-injection patterns and run `verify_citation_grounding()` on `doc_ref`, `page_num`, and numeric tokens before compute.
+- **Consequences:** Ungrounded or adversarial citations are blocked prior to waterfall calculation.
 
-## ADR-006: Bounded Retry, Dead-Letter Queue & Reversal Semantics
-* **Decision:** `LedgerWriter` retries `TransientAdapterError` with bounded exponential backoff, routes `PermanentAdapterError` to `dead_letter_queue`, and exposes `reverse_entry()` to post offsetting negative entries.
-* **Why:** Financial ledgers never `DELETE` posted history; transient ERP errors (429/502) must replay safely via scoped idempotency keys.
+## ADR-006: SQLite Default + PostgreSQL/pgvector Production Path
+- **Context:** Local development and CI need zero-dependency persistence, while multi-node deployments need concurrency and vector indexing.
+- **Decision:** Ship SQLite (`db/schema.sql`) as default and provide `db/schema_pg.sql` with `pgvector` for production.
+- **Consequences:** Two schema files must stay aligned on core audit/HITL/ledger columns.
 
-## ADR-007: Cost & Latency Telemetry
-* **Decision:** Record `input_tokens`, `output_tokens`, `latency_ms`, `model_id`, `prompt_hash`, and `chunk_hashes` in `audit_events`.
-* **Why:** Senior FDE deployments track unit economics per fund close and require replayable audit trails.
+## ADR-007: Pilot Trade-offs & Production Hardening Path
+- **Context:** A Senior FDE submission must distinguish intentional v3.0.0 non-goals from simplified pilot controls and unverified CI gates.
+- **Decision:** Keep OCR, automated wires, and full ERP connectors out of scope for v3.0.0; document in-memory mock ledger state, static `X-API-Key` auth, and local `pytest` verification as known pilot constraints; provide `.github/workflows/ci.yml` and `SUBMISSION_CHECKLIST.md` for GA promotion.
+- **Consequences:** Reviewers get transparent risk ownership without conflating operational caveats with product non-goals.
+
+
+## Pilot vs. GA Matrix
+| Dimension | v3.0.0 Pilot (Current) | GA Production Target | ADR Ref |
+| :--- | :--- | :--- | :--- |
+| **Persistence** | SQLite default (`db/schema.sql`) | PostgreSQL + `pgvector` (`db/schema_pg.sql`) | ADR-006, ADR-007 |
+| **Ledger Adapter** | In-memory mock (`services/mock_ledger_api.py`) | Durable ERP connector + reconciliation | ADR-004, ADR-007 |
+| **API Auth** | Static `X-API-Key` + fail-closed HMAC webhooks | OIDC/JWT + mTLS + rotated secrets | ADR-007 |
+| **CI / QA Gates** | Local `pytest` + `.github/workflows/ci.yml` | Required PR checks (`pytest`, `ruff`, `mypy`) | ADR-007 |
