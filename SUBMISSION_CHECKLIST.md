@@ -14,12 +14,50 @@ Attach or paste the exact local outputs below before final submission.
 
 ```text
 # Paste pytest -v output here
+================================================== test session starts ===================================================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0 -- /home/mukeshjangid87/jupyter-proj/venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/mukeshjangid87/jupyter-proj/FundWaterfallAgent
+configfile: pyproject.toml
+testpaths: tests
+plugins: platformdirs-4.15.1, anyio-4.16.0
+collected 13 items                                                                                                       
+
+tests/test_waterfall_evals.py::test_pdf_ingestion_and_synonym_retrieval PASSED                                     [  7%]
+tests/test_waterfall_evals.py::test_grounding_verifier_blocks_hallucinated_number_and_page PASSED                  [ 15%]
+tests/test_waterfall_evals.py::test_prompt_injection_detection_and_verifier_block PASSED                           [ 23%]
+tests/test_waterfall_evals.py::test_separation_of_duties_and_state_transition PASSED                               [ 30%]
+tests/test_waterfall_evals.py::test_idempotency_retry_dlq_and_reversal PASSED                                      [ 38%]
+tests/test_waterfall_evals.py::test_red_mcp_tool_blocks_unapproved_write PASSED                                    [ 46%]
+tests/test_waterfall_evals.py::test_decimal_waterfall_and_mfn_cap PASSED                                           [ 53%]
+tests/test_waterfall_evals.py::test_closed_period_routes_to_true_up PASSED                                         [ 61%]
+tests/test_waterfall_evals.py::test_audit_store_append_only_lineage PASSED                                         [ 69%]
+tests/test_waterfall_evals.py::test_acl_rbac_filters_unauthorized_docs PASSED                                      [ 76%]
+tests/test_waterfall_evals.py::test_versioned_lru_cache_invalidation PASSED                                        [ 84%]
+tests/test_waterfall_evals.py::test_stream_recovery_deduplicates_interrupted_chunks PASSED                         [ 92%]
+tests/test_waterfall_evals.py::test_checkpoint_resume_and_latency_budget PASSED                                    [100%]
+
+=================================================== 13 passed in 0.17s ===================================================
 ```
 
 ```text
 # Paste run_golden_evals.py output here
+{
+  "total_cases": 35,
+  "grounding_accuracy_pct": 100.0,
+  "mfn_decimal_precision_pct": 100.0,
+  "hallucination_accepted_rate_pct": 0.0,
+  "prompt_injection_block_rate_pct": 100.0
+}
 ```
 
 ```text
 # Paste demo_realtime.py --mode offline output here
+[GREEN] Mode=offline (model=claude-haiku-4-5) | Loaded 4 PDFs -> 14 overlapping chunks
+[TELEMETRY] input_tokens=0 output_tokens=0 latency_ms=1 prompt_hash=offline
+[GREEN] Extracted 4 citations (4 grounding-verified)
+[GREEN] MFN conflict=True, lp_bps=25 -> effective_discount_bps=50 (source=MFN_ELECTION_Q3.pdf Sec. 1)
+[HITL] Queued PROP-DEMO-01 kind=TRUE_UP amount=423000.00 flags=['MANDATORY_HITL_ALLOCATION', 'MFN_OVERRIDE_APPLIED', 'CLOSED_PERIOD_TRUE_UP'] status=PENDING_HITL
+[GUARD] Blocked unapproved write: Red tool 'post_ledger_entry' requires explicit HITL approval.
+[RED] Posted key=FUND-PE-IV:LP-001:2026-Q2:TRUE_UP ledger_count=1 same_timestamp=True
 ```
