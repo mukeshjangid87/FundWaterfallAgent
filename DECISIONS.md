@@ -94,6 +94,18 @@
   - **Pros**: Eliminates caller-trusted identity fields and enforces fail-closed scope checks at the API boundary.
   - **Trade-offs**: Clients and integration tests must mint valid HS256 JWTs with `WATERFALL_JWT_SECRET`; GA adds external OIDC/JWKS key rotation, revocation lists, and mTLS.
 
+## ADR-012: End-to-End Audit Scope Metadata, Webhook Deduplication, and Atomic Reversals
+- **Context:** `audit_events` defined `fund_id`/`lp_id` columns and `webhook_deliveries` existed in both schemas, `AuditStore.log_event()` omitted scope columns, `ledger_webhook()` did not deduplicate deliveries, and `LedgerWriter.reverse_entry()` split its existence check and posting across separate transactions while defaulting reversal `proposer_id` to the original `reviewer_id`.
+- **Decision:** Add optional `fund_id` and `lp_id` parameters to `AuditStore.log_event()` and populate them from `HITLQueue`, `LedgerWriter`, and `ledger_webhook`; deduplicate webhook deliveries via `INSERT OR IGNORE INTO webhook_deliveries` inside `atomic_write()`; execute `reverse_entry()`'s lookup, double-reversal guard, and `INSERT OR IGNORE` reversal posting inside a single `key_lock` + `atomic_write()` transaction with distinct reversal attribution (`proposer_id` defaults to `REVERSAL_AGENT:<proposal_id>` unless overridden).
+- **Consequences:** Cross-fund/LP audit checks, webhook deduplication, and reversal atomicity/attribution are enforced end-to-end without split-brain races or reviewer/proposer conflation.
+
+| **Retrieval / Search** | Deterministic keyword + synonym-expanded substring scoring (`ClauseExtractorRAG.retrieve`) | Hybrid BM25/lexical + `pgvector` embeddings with RRF & ACL pre-filtering | ADR-003, ADR-006, ADR-013 |
+
+## ADR-013: Deterministic Keyword + Synonym Retrieval over BM25 + Vector Search (Pilot v3.1.0)
+- **Context:** Fund waterfall and side-letter workflows require exact provenance (`doc_ref`, `page_num`, `chunk_hash`, `citation_id`) for terms such as `MFN`, `offset`, `discount`, and `bps`. Full BM25 + dense vector retrieval introduces embedding/model dependencies, index-drift management, and non-deterministic ranking in offline/CI environments.
+- **Decision:** Use deterministic keyword + synonym-expanded retrieval (`SYNONYM_MAP` in `src/waterfall_agent/rag.py`) with `(fund_id, citation_id)` scoping and staged `extract_all()` swaps for v3.1.0, and defer BM25 + `pgvector` hybrid retrieval with Reciprocal Rank Fusion (RRF) and metadata ACL pre-filtering to GA.
+- **Consequences:** Zero external vector-DB or embedding-API requirement during pilot/CI runs, deterministic tie-breaking, and clear citation gating—at the cost of weaker recall on novel legal phrasing or OCR-noisy multi-fund corpora until GA migration.
+
 ## Pilot vs. GA Matrix
 | Dimension | v3.1.0 Pilot (Current) | GA Production Target | ADR Ref |
 | :--- | :--- | :--- | :--- |
@@ -103,7 +115,3 @@
 | **CI / QA Gates** | Local `pytest` (22 test cases; 20 numbered items in `docs/EVALS.md`) + `.github/workflows/ci.yml` | Required PR checks (`pytest`, `ruff`, `mypy`) | ADR-007 |
 
 
-## ADR-012: End-to-End Audit Scope Metadata, Webhook Deduplication, and Atomic Reversals
-- **Context:** `audit_events` defined `fund_id`/`lp_id` columns and `webhook_deliveries` existed in both schemas, `AuditStore.log_event()` omitted scope columns, `ledger_webhook()` did not deduplicate deliveries, and `LedgerWriter.reverse_entry()` split its existence check and posting across separate transactions while defaulting reversal `proposer_id` to the original `reviewer_id`.
-- **Decision:** Add optional `fund_id` and `lp_id` parameters to `AuditStore.log_event()` and populate them from `HITLQueue`, `LedgerWriter`, and `ledger_webhook`; deduplicate webhook deliveries via `INSERT OR IGNORE INTO webhook_deliveries` inside `atomic_write()`; execute `reverse_entry()`'s lookup, double-reversal guard, and `INSERT OR IGNORE` reversal posting inside a single `key_lock` + `atomic_write()` transaction with distinct reversal attribution (`proposer_id` defaults to `REVERSAL_AGENT:<proposal_id>` unless overridden).
-- **Consequences:** Cross-fund/LP audit checks, webhook deduplication, and reversal atomicity/attribution are enforced end-to-end without split-brain races or reviewer/proposer conflation.
