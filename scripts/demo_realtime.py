@@ -313,11 +313,18 @@ def main() -> None:
 
     queue.approve(proposal.proposal_id, reviewer_id="CTRL-01")
     proposal.reviewer_id = "CTRL-01"
-    first = red_post_tool.invoke(proposal, hitl_approved=True)
-    second = red_post_tool.invoke(proposal, hitl_approved=True)
+    print(
+        f"[HITL] Approved {proposal.proposal_id} reviewer={proposal.reviewer_id} "
+        f"status={queue.get_status(proposal.proposal_id).value}"
+    )
+    first = red_post_tool.invoke(proposal, hitl_approved=True, hitl_queue=queue)
+    second = red_post_tool.invoke(proposal, hitl_approved=True, hitl_queue=queue)
+    same_ts = first["posted_at"] == second["posted_at"]
+    idempotent_replay = second.get("idempotency_key") == first.get("idempotency_key") and same_ts
     print(
         f"[RED] Posted key={first['idempotency_key']} "
-        f"ledger_count={ledger.count()} same_timestamp={first['posted_at'] == second['posted_at']}"
+        f"ledger_count={ledger.count()} idempotent_replay={idempotent_replay} "
+        f"clock_collision={same_ts and not idempotent_replay} posted_at={first['posted_at']}"
     )
 
 

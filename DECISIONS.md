@@ -56,6 +56,27 @@
   * *TTL / byte caps:* Current pilot bounds by entry count (`max_size`), not age or memory footprint.
   * *GA scaling:* Single-process memory does not share state across replicas; GA moves shared caching/versioning to Redis/Valkey alongside content-hash keys (`chunk_hash`, `prompt_hash`).
 
+## ADR-010: Deterministic LLM-Free Chunking and Dual-Mode (`offline` / `llm`) Extraction
+
+- **Context**
+
+  FundWaterfallAgent ingests LPA, side-letter, and quarterly PDFs to extract covenant rules and feed deterministic financial math (`WaterfallEngine`), HITL review (`HITLQueue`), and idempotent ledger writes (`LedgerWriter`). Extraction can drift due to paraphrasing, untrusted PDF text, or external LLM/API unavailability.
+
+- **Decision**
+  - **Deterministic, LLM-free chunking (`src/waterfall_agent/rag.py`)**: Extract PDF text page-by-page via `pypdf` and split each page with a character sliding window (`chunk_size=900`, `overlap=150`), tagging each chunk with `doc_ref`, `page_num`, `chunk_index`, and a SHA-256 `chunk_hash`.
+  - **Two explicit execution modes (`scripts/demo_realtime.py`, `ClauseExtractorRAG`)**:
+    - `offline`: Deterministic regex extraction (`extract_citation_offline`) with 0 tokens and `model_id="deterministic-offline"`.
+    - `llm`: Synonym-expanded keyword retrieval (`SYNONYM_MAP`) + Claude Haiku extraction (`temperature=0`), still gated by `verify_citation_grounding()` before caching or downstream use.
+
+- **Alternatives Considered**
+  - **LLM/semantic chunking or external vector embeddings**: Higher cost, non-deterministic boundaries, and extra infrastructure for a small demo corpus.
+  - **Single LLM-only extraction path**: Couples CI/invariant checks to live API availability, credentials, and token spend.
+
+- **Consequences**
+  - **Pros**: Page-scoped windows preserve `page_num` lineage; overlap reduces mid-clause splits; `offline` gives fast, zero-cost regression checks while `llm` handles paraphrase recall behind the same grounding and HITL controls.
+  - **Trade-offs**: Character slicing is layout-blind (tables/footnotes can still break), and `offline` depends on structured `CITATION_ID:`/`RULE:` markers.
+
+
 ## Pilot vs. GA Matrix
 | Dimension | v3.0.0 Pilot (Current) | GA Production Target | ADR Ref |
 | :--- | :--- | :--- | :--- |

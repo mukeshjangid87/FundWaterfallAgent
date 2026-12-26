@@ -69,11 +69,12 @@ class WaterfallEngine:
             entry_kind = EntryKind.TRUE_UP
             risk_flags.append("CLOSED_PERIOD_TRUE_UP")
 
+        posting_period = getattr(inp, "posting_period", None) or inp.period
         return AllocationProposal(
             proposal_id=proposal_id,
             fund_id=inp.fund_id,
             lp_id=lp.lp_id,
-            period=inp.period,
+            period=posting_period,
             entry_kind=entry_kind,
             amount=net_allocation,
             citation_id=citation_id,

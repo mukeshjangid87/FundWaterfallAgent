@@ -53,6 +53,9 @@ Deterministic-first **Fund Waterfall & LP Covenant Agent** for alternative asset
                                                       v
                                         [Mock / ERP Ledger API]
 
+### Ingestion & Extraction Modes
+PDF chunking is deterministic and LLM-free (page-scoped `pypdf` text split into 900-char windows with 150-char overlap and SHA-256 chunk hashes). Run with `--mode offline` (0-token regex extraction for CI/checks) or `--mode llm` (synonym retrieval + Claude Haiku, verified via `verify_citation_grounding()` before HITL/ledger gating). See `DECISIONS.md` for full rationale.
+
 
 ```text
 PDFs (LPA / Side Letter / MFN / Q2 Financials)
@@ -67,9 +70,10 @@ PDFs (LPA / Side Letter / MFN / Q2 Financials)
 ```bash
 cp .env.example .env
 pip install -e ".[api,dev]"
-python -m pytest -v                                   # 13 unit & adversarial tests
-PYTHONPATH=src python scripts/run_golden_evals.py     # 35-case golden eval scorecard
-PYTHONPATH=src python scripts/demo_realtime.py --mode offline
+python -m pytest -v                                 
+PYTHONPATH=src python scripts/run_golden_evals.py
+PYTHONPATH=src python scripts/demo_realtime.py --mode offline  
+PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # 2 modes to run the demo
 ```
 
 ## Scope & Known Limitations

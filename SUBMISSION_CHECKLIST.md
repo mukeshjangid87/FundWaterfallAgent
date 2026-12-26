@@ -80,11 +80,23 @@ tests/test_waterfall_evals.py::test_ledger_rejects_double_reversal_and_missing_k
 
 ```text
 # Paste demo_realtime.py --mode offline output here
-[GREEN] Mode=offline (model=claude-haiku-4-5) | Loaded 4 PDFs -> 14 overlapping chunks
+[GREEN] Mode=offline (model=claude-haiku-4-5) | Loaded 4 PDFs -> 157 overlapping chunks
 [TELEMETRY] input_tokens=0 output_tokens=0 latency_ms=1 prompt_hash=offline
 [GREEN] Extracted 4 citations (4 grounding-verified)
 [GREEN] MFN conflict=True, lp_bps=25 -> effective_discount_bps=50 (source=MFN_ELECTION_Q3.pdf Sec. 1)
 [HITL] Queued PROP-DEMO-01 kind=TRUE_UP amount=423000.00 flags=['MANDATORY_HITL_ALLOCATION', 'MFN_OVERRIDE_APPLIED', 'CLOSED_PERIOD_TRUE_UP'] status=PENDING_HITL
 [GUARD] Blocked unapproved write: Red tool 'post_ledger_entry' requires explicit HITL approval.
-[RED] Posted key=FUND-PE-IV:LP-001:2026-Q2:TRUE_UP ledger_count=1 same_timestamp=True
+[HITL] Approved PROP-DEMO-01 reviewer=CTRL-01 status=APPROVED
+[RED] Posted key=FUND-PE-IV:LP-001:2026-Q2:TRUE_UP ledger_count=1 idempotent_replay=True clock_collision=False posted_at=2026-12-26T02:30:28.370362+00:00
+
+
+# Paste demo_realtime.py --mode llm output here
+[GREEN] Mode=llm (model=claude-haiku-4-5) | Loaded 4 PDFs -> 157 overlapping chunks
+[TELEMETRY] input_tokens=1886 output_tokens=610 latency_ms=4509 prompt_hash=6424efd94e56ca15
+[GREEN] Extracted 4 citations (4 grounding-verified)
+[GREEN] MFN conflict=True, lp_bps=25 -> effective_discount_bps=50 (source=MFN_ELECTION_Q3.pdf Sec. 1)
+[HITL] Queued PROP-DEMO-01 kind=TRUE_UP amount=423000.00 flags=['MANDATORY_HITL_ALLOCATION', 'MFN_OVERRIDE_APPLIED', 'CLOSED_PERIOD_TRUE_UP'] status=PENDING_HITL
+[GUARD] Blocked unapproved write: Red tool 'post_ledger_entry' requires explicit HITL approval.
+[HITL] Approved PROP-DEMO-01 reviewer=CTRL-01 status=APPROVED
+[RED] Posted key=FUND-PE-IV:LP-001:2026-Q2:TRUE_UP ledger_count=1 idempotent_replay=True clock_collision=False posted_at=2026-12-26T02:31:22.225500+00:00
 ```
