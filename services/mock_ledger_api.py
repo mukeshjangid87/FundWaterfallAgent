@@ -18,7 +18,7 @@ import httpx
 from fastapi import FastAPI, Header, HTTPException, Response, status
 from pydantic import BaseModel
 
-app = FastAPI(title="Mock eFront/Investran Idempotent Ledger API", version="3.0.0")
+app = FastAPI(title="Mock eFront/Investran Idempotent Ledger API", version="3.1.0")
 
 logger = logging.getLogger("mock_ledger_api")
 WEBHOOK_SECRET = os.getenv("LEDGER_WEBHOOK_SECRET", "dev-webhook-secret")

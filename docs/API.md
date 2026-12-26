@@ -1,4 +1,4 @@
-# FastAPI Reference — FundWaterfallAgent v3.0.0
+# FastAPI Reference — FundWaterfallAgent
 
 ## Endpoints (`src/waterfall_agent/api.py`)
 

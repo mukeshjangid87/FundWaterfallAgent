@@ -1,4 +1,4 @@
-# Evaluations & Test Inventory — FundWaterfallAgent v3.0.0
+# Evaluations & Test Inventory — FundWaterfallAgent v3.1.0
 
 ## 35-Case Golden Eval Suite (`tests/golden_evals.json`)
 Run via `PYTHONPATH=src python scripts/run_golden_evals.py`:
