@@ -132,3 +132,4 @@ class RunTelemetry:
     prompt_hash: str                        # Digest of the prompt template/input for reproducibility.
     chunk_hashes: tuple[str, ...]           # Tuple of DocumentChunk hashes retrieved during this run.
     retries: int = 0                        # Number of transient retries attempted during execution.
+

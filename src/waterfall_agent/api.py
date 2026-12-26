@@ -14,6 +14,7 @@ import logging
 import os
 import time
 import uuid
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Optional
@@ -36,24 +37,163 @@ if not logger.handlers:
     logger.addHandler(handler)
     logger.setLevel(logging.INFO)
 
-JWT_SECRET = os.getenv("WATERFALL_JWT_SECRET", "dev-jwt-secret-change-in-prod")
-JWT_ISSUER = os.getenv("WATERFALL_JWT_ISSUER", "waterfall-auth")
-JWT_AUDIENCE = os.getenv("WATERFALL_JWT_AUDIENCE", "waterfall-api")
-WEBHOOK_SECRET = os.getenv("LEDGER_WEBHOOK_SECRET", "dev-webhook-secret")
-DB_PATH = os.getenv("WATERFALL_DB_PATH", "db/waterfall_audit.db")
+@dataclass
+class RuntimeState:
+    jwt_secret: str
+    jwt_issuer: str
+    jwt_audience: str
+    webhook_secret: str
+    max_webhook_skew_seconds: int
+    mfn_cap_bps: int
+    db_path: str
+    docs_dir: Path
+    audit_store: AuditStore
+    rag: ClauseExtractorRAG
+    engine: WaterfallEngine
+    queue: HITLQueue
+    ledger: LedgerWriter
+    red_post_tool: MCPTool
+
+
+def _resolve_docs_dir(explicit_docs_dir: Optional[str | Path] = None) -> Path:
+    """Resolve the docs directory across editable, wheel, CWD, and env overrides."""
+    if explicit_docs_dir is not None:
+        return Path(explicit_docs_dir).expanduser().resolve()
+    env_docs_dir = (os.getenv("WATERFALL_DOCS_DIR") or "").strip()
+    if env_docs_dir:
+        return Path(env_docs_dir).expanduser().resolve()
+
+    here = Path(__file__).resolve()
+    candidates: list[Path] = []
+    for ancestor in here.parents:
+        candidate = ancestor / "data" / "docs"
+        if candidate.is_dir():
+            return candidate
+        candidates.append(candidate)
+
+    cwd_candidate = Path.cwd() / "data" / "docs"
+    if cwd_candidate.is_dir():
+        return cwd_candidate.resolve()
+
+    if len(here.parents) > 2:
+        return here.parents[2] / "data" / "docs"
+    return candidates[0] if candidates else cwd_candidate
+
+
+def _build_runtime_state(
+    db_path: Optional[str] = None,
+    docs_dir: Optional[str | Path] = None,
+) -> RuntimeState:
+    resolved_db = db_path or os.getenv("WATERFALL_DB_PATH", "db/waterfall_audit.db")
+    store = AuditStore(resolved_db)
+    extractor = ClauseExtractorRAG(chunk_size=900, overlap=150)
+    wf_engine = WaterfallEngine()
+    hitl_queue = HITLQueue(store)
+    ledger_writer = LedgerWriter(store)
+    red_tool = MCPTool("post_ledger_entry", MCPBadge.RED_WRITE_GATED, ledger_writer.post_entry)
+    return RuntimeState(
+        jwt_secret=os.getenv("WATERFALL_JWT_SECRET", "dev-jwt-secret-change-in-prod"),
+        jwt_issuer=os.getenv("WATERFALL_JWT_ISSUER", "waterfall-auth"),
+        jwt_audience=os.getenv("WATERFALL_JWT_AUDIENCE", "waterfall-api"),
+        webhook_secret=os.getenv("LEDGER_WEBHOOK_SECRET", "dev-webhook-secret"),
+        max_webhook_skew_seconds=int(os.getenv("MAX_WEBHOOK_SKEW_SECONDS", "300")),
+        mfn_cap_bps=int(os.getenv("WATERFALL_MFN_CAP_BPS", "50")),
+        db_path=resolved_db,
+        docs_dir=_resolve_docs_dir(docs_dir),
+        audit_store=store,
+        rag=extractor,
+        engine=wf_engine,
+        queue=hitl_queue,
+        ledger=ledger_writer,
+        red_post_tool=red_tool,
+    )
+
+
+_runtime_state: Optional[RuntimeState] = None
+
+
+def get_runtime_state() -> RuntimeState:
+    global _runtime_state
+    if _runtime_state is None:
+        _runtime_state = _build_runtime_state()
+    return _runtime_state
+
+
+def configure_runtime(
+    *,
+    db_path: Optional[str] = None,
+    docs_dir: Optional[str | Path] = None,
+    jwt_secret: Optional[str] = None,
+    jwt_issuer: Optional[str] = None,
+    jwt_audience: Optional[str] = None,
+    webhook_secret: Optional[str] = None,
+    mfn_cap_bps: Optional[int] = None,
+    audit_store: Optional[AuditStore] = None,
+) -> RuntimeState:
+    global _runtime_state
+    prev = _runtime_state
+    state = _build_runtime_state(db_path=db_path, docs_dir=docs_dir)
+    if audit_store is not None:
+        state.audit_store = audit_store
+        state.queue = HITLQueue(audit_store)
+        state.ledger = LedgerWriter(audit_store)
+        state.red_post_tool = MCPTool("post_ledger_entry", MCPBadge.RED_WRITE_GATED, state.ledger.post_entry)
+    if jwt_secret is not None:
+        state.jwt_secret = jwt_secret
+    if jwt_issuer is not None:
+        state.jwt_issuer = jwt_issuer
+    if jwt_audience is not None:
+        state.jwt_audience = jwt_audience
+    if webhook_secret is not None:
+        state.webhook_secret = webhook_secret
+    if mfn_cap_bps is not None:
+        state.mfn_cap_bps = mfn_cap_bps
+    _runtime_state = state
+    if prev is not None and prev.audit_store is not state.audit_store:
+        try:
+            prev.audit_store.close()
+        except Exception:
+            pass
+    return state
+
+
+def reset_runtime_state() -> None:
+    global _runtime_state
+    if _runtime_state is not None:
+        try:
+            _runtime_state.audit_store.close()
+        except Exception:
+            pass
+    _runtime_state = None
+
+
+def __getattr__(name: str) -> Any:
+    state = get_runtime_state()
+    mapping = {
+        "JWT_SECRET": state.jwt_secret,
+        "JWT_ISSUER": state.jwt_issuer,
+        "JWT_AUDIENCE": state.jwt_audience,
+        "WEBHOOK_SECRET": state.webhook_secret,
+        "MAX_WEBHOOK_SKEW_SECONDS": state.max_webhook_skew_seconds,
+        "MFN_CAP_BPS": state.mfn_cap_bps,
+        "DB_PATH": state.db_path,
+        "DOCS_DIR": state.docs_dir,
+        "audit_store": state.audit_store,
+        "rag": state.rag,
+        "engine": state.engine,
+        "queue": state.queue,
+        "ledger": state.ledger,
+        "red_post_tool": state.red_post_tool,
+    }
+    if name in mapping:
+        return mapping[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 app = FastAPI(title="FundWaterfallAgent API", version="3.1.0")
 
-audit_store = AuditStore(DB_PATH)
-rag = ClauseExtractorRAG(chunk_size=900, overlap=150)
-engine = WaterfallEngine()
-queue = HITLQueue(audit_store)
-ledger = LedgerWriter(audit_store)
-red_post_tool = MCPTool("post_ledger_entry", MCPBadge.RED_WRITE_GATED, ledger.post_entry)
-
 
 def _log(event: str, **fields: object) -> None:
-    """Emit a single-line structured JSON log record."""
     logger.info(json.dumps({"event": event, **fields}, default=str))
 
 
@@ -62,8 +202,12 @@ def _b64url_decode(segment: str) -> bytes:
     return base64.urlsafe_b64decode(segment + padding)
 
 
-def verify_jwt_token(token: str, secret: str = JWT_SECRET) -> dict[str, Any]:
+def verify_jwt_token(token: str, secret: Optional[str] = None) -> dict[str, Any]:
     """Verify a signed HS256 JWT without external dependencies and return claims."""
+    state = get_runtime_state()
+    effective_secret = secret if secret is not None else os.getenv("WATERFALL_JWT_SECRET", state.jwt_secret)
+    effective_issuer = os.getenv("WATERFALL_JWT_ISSUER", state.jwt_issuer)
+    effective_audience = os.getenv("WATERFALL_JWT_AUDIENCE", state.jwt_audience)
     parts = token.split(".")
     if len(parts) != 3:
         raise HTTPException(status_code=401, detail="Malformed JWT token")
@@ -73,23 +217,20 @@ def verify_jwt_token(token: str, secret: str = JWT_SECRET) -> dict[str, Any]:
         payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
     except Exception as exc:
         raise HTTPException(status_code=401, detail="Invalid JWT encoding") from exc
-
     if header.get("alg") != "HS256":
         raise HTTPException(status_code=401, detail="Unsupported JWT algorithm")
-
     signing_input = f"{header_b64}.{payload_b64}".encode("utf-8")
     expected_sig = base64.urlsafe_b64encode(
-        hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
+        hmac.new(effective_secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
     ).rstrip(b"=").decode("utf-8")
     if not hmac.compare_digest(expected_sig, sig_b64):
         raise HTTPException(status_code=401, detail="Invalid JWT signature")
-
     now = int(time.time())
     if "exp" not in payload or int(payload["exp"]) < now:
         raise HTTPException(status_code=401, detail="JWT token expired")
-    if JWT_ISSUER and payload.get("iss") != JWT_ISSUER:
+    if effective_issuer and payload.get("iss") != effective_issuer:
         raise HTTPException(status_code=401, detail="Invalid JWT issuer")
-    if JWT_AUDIENCE and payload.get("aud") != JWT_AUDIENCE:
+    if effective_audience and payload.get("aud") != effective_audience:
         raise HTTPException(status_code=401, detail="Invalid JWT audience")
     if not payload.get("sub") or not payload.get("role"):
         raise HTTPException(status_code=401, detail="JWT missing sub or role claim")
@@ -97,7 +238,6 @@ def verify_jwt_token(token: str, secret: str = JWT_SECRET) -> dict[str, Any]:
 
 
 def require_jwt(authorization: Optional[str] = Header(None, alias="Authorization")) -> dict[str, Any]:
-    """Extract and cryptographically verify Authorization: Bearer <jwt>."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing Bearer JWT token")
     token = authorization[len("Bearer ") :].strip()
@@ -105,7 +245,6 @@ def require_jwt(authorization: Optional[str] = Header(None, alias="Authorization
 
 
 def _assert_scope(claims: dict[str, Any], fund_id: str, lp_id: Optional[str] = None) -> None:
-    """Enforce fund_id and lp_id scopes bound inside the signed JWT."""
     role = str(claims.get("role", "")).upper()
     if role == "ADMIN":
         return
@@ -114,7 +253,6 @@ def _assert_scope(claims: dict[str, Any], fund_id: str, lp_id: Optional[str] = N
         allowed_funds.add(claims["fund_id"])
     if allowed_funds and fund_id not in allowed_funds:
         raise HTTPException(status_code=403, detail=f"Token not authorized for fund {fund_id}")
-
     if lp_id is not None:
         allowed_lps = set(claims.get("lps", []))
         if claims.get("lp_id"):
@@ -124,10 +262,7 @@ def _assert_scope(claims: dict[str, Any], fund_id: str, lp_id: Optional[str] = N
 
 
 @app.middleware("http")
-# [FDE-10: Latency Regression] Emits per-request correlation IDs and latency_ms
-# to detect p95/p99 regressions across ingestion, compute, and HITL routes.
 async def add_request_logging(request: Request, call_next):
-    """Correlate every HTTP request with X-Request-ID and latency_ms."""
     req_id = str(uuid.uuid4())
     t0 = time.perf_counter()
     response = await call_next(request)
@@ -159,38 +294,38 @@ class ComputeRequest(BaseModel):
 
 
 class HITLDecisionRequest(BaseModel):
-    decision: str  # APPROVED | REJECTED
+    decision: str
     reason: str = "Reviewed against source citation"
 
 
 @app.get("/healthz")
 def healthz() -> dict[str, str]:
-    """Liveness/readiness endpoint for container orchestrators."""
     return {"status": "ok", "service": "waterfall-api"}
 
 
 @app.post("/v1/ingest")
 def ingest_docs(claims: dict[str, Any] = Depends(require_jwt)) -> dict[str, int]:
-    """Green-channel endpoint: ingest PDFs, chunk pages, and extract citations."""
-    docs_dir = Path(__file__).resolve().parents[2] / "data" / "docs"
-    pdfs, chunks = rag.ingest_directory(docs_dir)
-    cits = rag.extract_all()
+    state = get_runtime_state()
+    docs_dir = _resolve_docs_dir(state.docs_dir)
+    if not docs_dir.is_dir():
+        raise HTTPException(status_code=500, detail=f"Docs directory not found: {docs_dir}")
+    pdfs, chunks = state.rag.ingest_directory(docs_dir)
+    cits = state.rag.extract_all()
     _log("docs_ingested", actor=claims["sub"], pdfs=pdfs, chunks=chunks, citations=len(cits))
     return {"pdf_count": pdfs, "chunk_count": chunks, "citation_count": len(cits)}
 
 
 @app.post("/v1/proposals/compute")
 def compute_proposal(req: ComputeRequest, claims: dict[str, Any] = Depends(require_jwt)) -> dict:
-    """Compute a Decimal waterfall allocation and enqueue it in PENDING_HITL."""
+    state = get_runtime_state()
     _assert_scope(claims, req.fund_id, req.lp_id)
-    if not rag.citations:
+    if not state.rag.citations:
         ingest_docs(claims)
-    sl_cit = rag.get_citation("CIT-SL-001")
-    mfn_cit = rag.get_citation("CIT-MFN-001")
-    lp_bps = rag.extract_fee_discount_bps(sl_cit)
-    peer_bps = rag.extract_fee_discount_bps(mfn_cit)
-    _, eff_bps = rag.detect_mfn_conflict(lp_bps, peer_bps, mfn_cap_bps=50)
-
+    sl_cit = state.rag.get_citation("CIT-SL-001")
+    mfn_cit = state.rag.get_citation("CIT-MFN-001")
+    lp_bps = state.rag.extract_fee_discount_bps(sl_cit)
+    peer_bps = state.rag.extract_fee_discount_bps(mfn_cit)
+    _, eff_bps = state.rag.detect_mfn_conflict(lp_bps, peer_bps, mfn_cap_bps=state.mfn_cap_bps)
     inp = WaterfallInput(
         fund_id=req.fund_id,
         period=req.period,
@@ -207,9 +342,9 @@ def compute_proposal(req: ComputeRequest, claims: dict[str, Any] = Depends(requi
         commitment_amount=Decimal(req.commitment_amount),
         fee_discount_bps=lp_bps,
         has_mfn=True,
-        mfn_cap_bps=50,
+        mfn_cap_bps=state.mfn_cap_bps,
     )
-    prop = engine.compute_lp_allocation(
+    prop = state.engine.compute_lp_allocation(
         lp=lp,
         inp=inp,
         citation_id=mfn_cit.citation_id,
@@ -218,7 +353,7 @@ def compute_proposal(req: ComputeRequest, claims: dict[str, Any] = Depends(requi
         grounding_verified=mfn_cit.grounding_verified,
         proposer_id=str(claims["sub"]),
     )
-    queue.enqueue(prop)
+    state.queue.enqueue(prop)
     return {
         "proposal_id": prop.proposal_id,
         "amount": str(prop.amount),
@@ -235,23 +370,23 @@ def hitl_decision(
     req: HITLDecisionRequest,
     claims: dict[str, Any] = Depends(require_jwt),
 ) -> dict[str, str]:
-    """Record a maker-checker approval or rejection with reviewer bound to JWT sub."""
+    state = get_runtime_state()
     role = str(claims.get("role", "")).upper()
     if role not in {"CONTROLLER", "ADMIN"}:
         raise HTTPException(status_code=403, detail="Only CONTROLLER or ADMIN may decide HITL proposals")
     reviewer_id = str(claims["sub"])
     try:
         if req.decision.upper() == "APPROVED":
-            queue.approve(proposal_id, reviewer_id=reviewer_id, reason=req.reason)
+            state.queue.approve(proposal_id, reviewer_id=reviewer_id, reason=req.reason)
         elif req.decision.upper() == "REJECTED":
-            queue.reject(proposal_id, reviewer_id=reviewer_id, reason=req.reason)
+            state.queue.reject(proposal_id, reviewer_id=reviewer_id, reason=req.reason)
         else:
             raise HTTPException(status_code=400, detail="decision must be APPROVED or REJECTED")
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    return {"proposal_id": proposal_id, "status": queue.get_status(proposal_id).value}
+    return {"proposal_id": proposal_id, "status": state.queue.get_status(proposal_id).value}
 
 
 @app.post("/v1/webhooks/ledger")
@@ -259,23 +394,61 @@ async def ledger_webhook(
     request: Request,
     x_webhook_signature: Optional[str] = Header(None, alias="X-Webhook-Signature"),
 ) -> dict[str, str]:
-    """Receive HMAC-SHA256 signed commit callbacks from the downstream ledger."""
+    state = get_runtime_state()
+    webhook_secret = os.getenv("LEDGER_WEBHOOK_SECRET", state.webhook_secret)
     raw = await request.body()
-    expected = hmac.new(WEBHOOK_SECRET.encode("utf-8"), raw, hashlib.sha256).hexdigest()
+    expected = hmac.new(webhook_secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
     if not x_webhook_signature or not hmac.compare_digest(expected, x_webhook_signature):
         raise HTTPException(status_code=401, detail="Invalid webhook signature")
-    payload = json.loads(raw.decode("utf-8"))
+    ts_hdr = request.headers.get("X-Webhook-Timestamp")
+    if ts_hdr is not None:
+        try:
+            ts = float(ts_hdr)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid webhook timestamp") from exc
+        if abs(time.time() - ts) > state.max_webhook_skew_seconds:
+            raise HTTPException(status_code=401, detail="Webhook timestamp outside replay window")
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Malformed JSON webhook payload") from exc
     entry = payload.get("entry", {})
-    audit_store.log_event(
+    event_id = (
+        request.headers.get("X-Webhook-Event-Id")
+        or str(payload.get("event_id") or "")
+        or hashlib.sha256(raw).hexdigest()
+    )
+    delivery_key = (
+        request.headers.get("Idempotency-Key")
+        or str(entry.get("idempotency_key") or "")
+        or hashlib.sha256(f"{event_id}:{raw.decode('utf-8', errors='replace')}".encode("utf-8")).hexdigest()
+    )
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    with state.audit_store.atomic_write() as conn:
+        cur = conn.execute(
+            """
+            INSERT OR IGNORE INTO webhook_deliveries (idempotency_key, event_id, received_at)
+            VALUES (?, ?, ?)
+            """,
+            (delivery_key, event_id, now_iso),
+        )
+        if cur.rowcount == 0:
+            return {"status": "duplicate_ignored", "idempotency_key": delivery_key}
+    state.audit_store.log_event(
         event_type="WEBHOOK_RECEIVED",
         proposal_id=entry.get("proposal_id"),
-        payload=payload,
+        fund_id=entry.get("fund_id"),
+        lp_id=entry.get("lp_id"),
+        payload={**payload, "delivery_key": delivery_key, "event_id": event_id},
     )
-    return {"status": "acknowledged"}
+    return {"status": "acknowledged", "idempotency_key": delivery_key}
 
 
 @app.get("/v1/audit/{proposal_id}")
 def get_audit_trail(proposal_id: str, claims: dict[str, Any] = Depends(require_jwt)) -> list[dict]:
-    """Return all append-only audit events for a given proposal_id."""
-    events = audit_store.list_events()
-    return [e for e in events if e.get("proposal_id") == proposal_id]
+    state = get_runtime_state()
+    events = [e for e in state.audit_store.list_events() if e.get("proposal_id") == proposal_id]
+    for ev in events:
+        if ev.get("fund_id"):
+            _assert_scope(claims, ev["fund_id"], ev.get("lp_id"))
+    return events

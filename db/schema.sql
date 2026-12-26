@@ -84,6 +84,8 @@ CREATE TABLE IF NOT EXISTS audit_events (
     event_id INTEGER PRIMARY KEY AUTOINCREMENT,
     event_type TEXT NOT NULL,
     proposal_id TEXT,
+    fund_id TEXT,
+    lp_id TEXT,
     actor_id TEXT,
     model_id TEXT,
     prompt_hash TEXT,
@@ -94,3 +96,11 @@ CREATE TABLE IF NOT EXISTS audit_events (
     payload_json TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+
+CREATE TABLE IF NOT EXISTS webhook_deliveries (
+    idempotency_key TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL,
+    received_at TEXT NOT NULL
+);
+

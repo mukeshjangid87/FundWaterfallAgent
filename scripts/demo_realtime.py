@@ -232,8 +232,9 @@ def main() -> None:
     # 1. Green-channel ingestion & chunking
     docs_dir = repo_root / "data" / "docs"
     pdf_count, chunk_count = rag.ingest_directory(docs_dir)
+    effective_model = model_name if args.mode == "llm" else "deterministic-offline"
     print(
-        f"[GREEN] Mode={args.mode} (model={model_name}) | Loaded {pdf_count} PDFs -> "
+        f"[GREEN] Mode={args.mode} (model={effective_model}) | Loaded {pdf_count} PDFs -> "
         f"{chunk_count} overlapping chunks"
     )
 
@@ -262,11 +263,11 @@ def main() -> None:
     print(f"[GREEN] Extracted {len(citations)} citations ({verified_count} grounding-verified)")
 
     # 3. Covenant & MFN conflict resolution
-    sl_cit = rag.get_citation("CIT-SL-001")
-    mfn_cit = rag.get_citation("CIT-MFN-001")
+    sl_cit = rag.get_citation(os.getenv("WATERFALL_SL_CITATION", "CIT-SL-001"))
+    mfn_cit = rag.get_citation(os.getenv("WATERFALL_MFN_CITATION", "CIT-MFN-001"))
     lp_bps = rag.extract_fee_discount_bps(sl_cit)
     peer_bps = rag.extract_fee_discount_bps(mfn_cit)
-    has_conflict, effective_bps = rag.detect_mfn_conflict(lp_bps, peer_bps, mfn_cap_bps=50)
+    has_conflict, effective_bps = rag.detect_mfn_conflict(lp_bps, peer_bps, mfn_cap_bps=int(os.getenv("WATERFALL_MFN_CAP_BPS", "50")))
     print(
         f"[GREEN] MFN conflict={has_conflict}, lp_bps={lp_bps} -> "
         f"effective_discount_bps={effective_bps} (source={mfn_cit.doc_ref} {mfn_cit.section_ref})"
@@ -289,7 +290,7 @@ def main() -> None:
         commitment_amount=Decimal("10000000.00"),
         fee_discount_bps=lp_bps,
         has_mfn=True,
-        mfn_cap_bps=50,
+        mfn_cap_bps=int(os.getenv("WATERFALL_MFN_CAP_BPS", "50")),
     )
     proposal = engine.compute_lp_allocation(
         lp=lp,
@@ -330,3 +331,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

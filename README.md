@@ -89,9 +89,9 @@ PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # 2 modes to run
 
 ## Documentation
 - [SCOPING.md](SCOPING.md) — Problem statement, target KPIs, and rollout phases
-- [DECISIONS.md](DECISIONS.md) — ADR-001 through ADR-011 and Pilot vs. GA matrix
+- [DECISIONS.md](DECISIONS.md) — ADR-001 through ADR-012 and Pilot vs. GA matrix
 - [docs/API.md](docs/API.md) — FastAPI endpoints and `curl` walkthrough
-- [docs/EVALS.md](docs/EVALS.md) — 35-case golden evals and test inventory
+- [docs/EVALS.md](docs/EVALS.md) — 35-case golden evals and test inventory (20 numbered items / 22 pytest cases)
 - [docs/FDE_SCORECARD.md](docs/FDE_SCORECARD.md) — 12-item FDE challenge mapping
 - [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md) — Local verification log
 
@@ -107,7 +107,7 @@ PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # 2 modes to run
 | **Decimal (`ROUND_HALF_UP`)** | Exact base-10 arithmetic (no binary floats) for waterfall splits, fee offsets, and MFN cap clamping to prevent penny drift. |
 | **HITL(Human-in-the-loop) & SoD(Separation of Duties)** | Maker-checker queue pausing proposals in `PENDING_HITL` and enforcing `reviewer_id != proposer_id` inside atomic SQLite `BEGIN IMMEDIATE` transactions. |
 | **Idempotency-Key** | Scoped deduplication key (`fund_id:lp_id:period:entry_kind`, plus `reverses_key` for reversals) checked and inserted atomically with per-key locking so retries return the original ledger record without double-posting. |
-| **Retry, DLQ(Dead-Letter Queue) & Reversal** | Bounded backoff on transient errors (e.g., `502`), dead-letter routing (`dead_letter_queue`) on permanent/exhausted failures, and offsetting negative `REVERSAL` rows instead of deleting history. |
+| **Retry, DLQ(Dead-Letter Queue) & Reversal** | Bounded backoff on transient errors (e.g., `502`), dead-letter routing (`dead_letter_queue`) on permanent/exhausted failures, and atomic offsetting negative `REVERSAL` rows (with distinct reversal attribution) instead of deleting history. |
 | **Closed-Period `TRUE_UP`** | Immutability rule routing adjustments for already-closed periods into `TRUE_UP` entries rather than mutating historical distributions. |
 | **Versioned LRU(Least Recently Used) Cache** | Thread-safe cache keyed by `(corpus_version, key)` with atomic version bumps so re-indexed LPA/side-letter revisions cannot serve stale reads. |
 | **Stream Recovery Buffer** | Sequence-deduplicated buffer that reassembles interrupted streaming responses without duplicating committed chunks. |
@@ -127,3 +127,4 @@ PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # 2 modes to run
 | **ROC** | Return of Capital |
 | **ERP** | Enterprise Resource Planning |
 | **GCC** | Global Capability Center |
+

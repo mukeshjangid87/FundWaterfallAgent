@@ -399,3 +399,136 @@ def test_ledger_rejects_double_reversal_and_missing_key() -> None:
 
     with pytest.raises((ValueError, KeyError, LookupError)):
         ledger.reverse_entry("NON_EXISTENT_KEY", reviewer_id="CTRL-02", reason="Missing entry")
+
+
+
+def test_hitl_no_clobber_on_reenqueue() -> None:
+    audit = AuditStore(":memory:")
+    queue = HITLQueue(audit)
+    engine = WaterfallEngine()
+    inp = WaterfallInput(
+        fund_id="FUND-PE-IV",
+        period="2026-Q3",
+        gross_proceeds=Decimal("2000000.00"),
+        return_of_capital=Decimal("1000000.00"),
+        hurdle_rate=Decimal("0.08"),
+        carry_rate=Decimal("0.20"),
+        base_mgmt_fee_rate=Decimal("0.0150"),
+    )
+    lp = LPCommitment("FUND-PE-IV", "LP-001", Decimal("10000000.00"), fee_discount_bps=25)
+    prop = engine.compute_lp_allocation(lp, inp, "CIT-1", "P-IMM-1", effective_discount_bps=25)
+    queue.enqueue(prop)
+    queue.approve("P-IMM-1", reviewer_id="CTRL-01")
+    with pytest.raises(Exception):
+        queue.enqueue(prop)
+
+
+
+def test_audit_scope_enforcement_and_webhook_dedup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio, base64, hashlib, hmac, importlib, json, time
+
+    pytest.importorskip("fastapi", reason="fastapi not installed in this test environment")
+
+    api_mod = importlib.import_module("waterfall_agent.api")
+    db_file = tmp_path / "test_audit.db"
+    jwt_secret = "test-jwt-secret"
+    webhook_secret = "test-webhook-secret"
+    issuer = "waterfall-auth"
+    audience = "waterfall-api"
+
+    monkeypatch.setenv("WATERFALL_JWT_SECRET", jwt_secret)
+    monkeypatch.setenv("WATERFALL_JWT_ISSUER", issuer)
+    monkeypatch.setenv("WATERFALL_JWT_AUDIENCE", audience)
+    monkeypatch.setenv("LEDGER_WEBHOOK_SECRET", webhook_secret)
+
+    isolated_store = AuditStore(db_file)
+    api_mod.configure_runtime(
+        db_path=str(db_file),
+        jwt_secret=jwt_secret,
+        jwt_issuer=issuer,
+        jwt_audience=audience,
+        webhook_secret=webhook_secret,
+        audit_store=isolated_store,
+    )
+
+    def _mint_jwt(sub: str, role: str, funds: list[str], lps: list[str]) -> str:
+        header = base64.urlsafe_b64encode(json.dumps({"alg": "HS256", "typ": "JWT"}).encode()).rstrip(b"=")
+        payload = base64.urlsafe_b64encode(
+            json.dumps({
+                "sub": sub,
+                "role": role,
+                "iss": issuer,
+                "aud": audience,
+                "exp": int(time.time()) + 3600,
+                "funds": funds,
+                "lps": lps,
+            }).encode()
+        ).rstrip(b"=")
+        sig = base64.urlsafe_b64encode(
+            hmac.new(jwt_secret.encode(), header + b"." + payload, hashlib.sha256).digest()
+        ).rstrip(b"=")
+        return f"{header.decode()}.{payload.decode()}.{sig.decode()}"
+
+    try:
+        isolated_store.log_event(
+            event_type="LEDGER_POSTED",
+            proposal_id="P-SCOPE-1",
+            fund_id="FUND-PE-IV",
+            lp_id="LP-001",
+            actor_id="CTRL-01",
+            payload={"amount": "100.00"},
+        )
+
+        claims_other = api_mod.verify_jwt_token(_mint_jwt("USER-2", "AUDITOR", ["FUND-OTHER"], ["LP-999"]))
+        with pytest.raises(Exception) as exc_info:
+            api_mod.get_audit_trail("P-SCOPE-1", claims=claims_other)
+        assert getattr(exc_info.value, "status_code", None) == 403
+
+        claims_ok = api_mod.verify_jwt_token(_mint_jwt("USER-1", "AUDITOR", ["FUND-PE-IV"], ["LP-001"]))
+        events = api_mod.get_audit_trail("P-SCOPE-1", claims=claims_ok)
+        assert len(events) >= 1
+
+        body = json.dumps({
+            "event": "LEDGER_COMMITTED",
+            "entry": {"proposal_id": "P-SCOPE-1", "fund_id": "FUND-PE-IV", "lp_id": "LP-001"},
+        }).encode()
+        sig = hmac.new(webhook_secret.encode(), body, hashlib.sha256).hexdigest()
+        ts = str(int(time.time()))
+
+        class _DummyRequest:
+            def __init__(self, raw: bytes, headers: dict[str, str]) -> None:
+                self._raw = raw
+                self.headers = headers
+            async def body(self) -> bytes:
+                return self._raw
+
+        req = _DummyRequest(body, {"X-Webhook-Timestamp": ts, "Idempotency-Key": "WH-KEY-1"})
+        r1 = asyncio.run(api_mod.ledger_webhook(req, x_webhook_signature=sig))
+        r2 = asyncio.run(api_mod.ledger_webhook(req, x_webhook_signature=sig))
+        assert r1["status"] == "acknowledged"
+        assert r2["status"] == "duplicate_ignored"
+    finally:
+        api_mod.reset_runtime_state()
+
+
+def test_ledger_reversal_preserves_attribution() -> None:
+    audit = AuditStore(":memory:")
+    ledger = LedgerWriter(audit)
+    engine = WaterfallEngine()
+    inp = WaterfallInput(
+        fund_id="FUND-PE-IV",
+        period="2026-Q3",
+        gross_proceeds=Decimal("2000000.00"),
+        return_of_capital=Decimal("1000000.00"),
+        hurdle_rate=Decimal("0.08"),
+        carry_rate=Decimal("0.20"),
+        base_mgmt_fee_rate=Decimal("0.0150"),
+        closed_periods=(),
+    )
+    lp = LPCommitment("FUND-PE-IV", "LP-001", Decimal("10000000.00"), fee_discount_bps=25)
+    prop = engine.compute_lp_allocation(lp, inp, "CIT-1", "P-REV-ATOM-1", effective_discount_bps=25, proposer_id="AGENT-WF-01")
+    prop.reviewer_id = "CTRL-01"
+    posted = ledger.post_entry(prop)
+    rev = ledger.reverse_entry(posted["idempotency_key"], reviewer_id="CTRL-02", reason="Correction")
+    assert rev["reviewer_id"] == "CTRL-02"
+    assert Decimal(rev["amount"]) == -Decimal(posted["amount"])

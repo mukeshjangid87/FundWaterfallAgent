@@ -239,3 +239,4 @@ class ClauseExtractorRAG:
         if capped_peer > lp_bps:
             return True, capped_peer
         return False, lp_bps
+

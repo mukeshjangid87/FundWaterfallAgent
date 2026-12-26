@@ -100,4 +100,10 @@
 | **Persistence** | SQLite default (`db/schema.sql`) with `BEGIN IMMEDIATE` atomic writes | PostgreSQL + `pgvector` (`db/schema_pg.sql`) | ADR-003, ADR-004, ADR-006 |
 | **Ledger Adapter** | In-memory mock (`services/mock_ledger_api.py`) | Durable ERP connector + reconciliation | ADR-004, ADR-007 |
 | **API Auth** | Signed HS256 JWT (`Authorization: Bearer <token>`) + fail-closed HMAC webhooks | External OIDC/JWKS key rotation + mTLS + rotated secrets | ADR-007, ADR-011 |
-| **CI / QA Gates** | Local `pytest` (19 tests) + `.github/workflows/ci.yml` | Required PR checks (`pytest`, `ruff`, `mypy`) | ADR-007 |
+| **CI / QA Gates** | Local `pytest` (22 test cases; 20 numbered items in `docs/EVALS.md`) + `.github/workflows/ci.yml` | Required PR checks (`pytest`, `ruff`, `mypy`) | ADR-007 |
+
+
+## ADR-012: End-to-End Audit Scope Metadata, Webhook Deduplication, and Atomic Reversals
+- **Context:** `audit_events` defined `fund_id`/`lp_id` columns and `webhook_deliveries` existed in both schemas, `AuditStore.log_event()` omitted scope columns, `ledger_webhook()` did not deduplicate deliveries, and `LedgerWriter.reverse_entry()` split its existence check and posting across separate transactions while defaulting reversal `proposer_id` to the original `reviewer_id`.
+- **Decision:** Add optional `fund_id` and `lp_id` parameters to `AuditStore.log_event()` and populate them from `HITLQueue`, `LedgerWriter`, and `ledger_webhook`; deduplicate webhook deliveries via `INSERT OR IGNORE INTO webhook_deliveries` inside `atomic_write()`; execute `reverse_entry()`'s lookup, double-reversal guard, and `INSERT OR IGNORE` reversal posting inside a single `key_lock` + `atomic_write()` transaction with distinct reversal attribution (`proposer_id` defaults to `REVERSAL_AGENT:<proposal_id>` unless overridden).
+- **Consequences:** Cross-fund/LP audit checks, webhook deduplication, and reversal atomicity/attribution are enforced end-to-end without split-brain races or reviewer/proposer conflation.

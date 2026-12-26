@@ -45,3 +45,4 @@ def filter_authorized_docs(principal: AccessPrincipal, docs: Iterable[dict]) -> 
         if ok:
             out.append(d)
     return out
+

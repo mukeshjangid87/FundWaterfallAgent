@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS audit_events (
     event_id BIGSERIAL PRIMARY KEY,
     event_type TEXT NOT NULL,
     proposal_id TEXT,
+    fund_id TEXT,
+    lp_id TEXT,
     actor_id TEXT,
     model_id TEXT,
     prompt_hash TEXT,
@@ -80,3 +82,11 @@ CREATE TABLE IF NOT EXISTS audit_events (
     payload_json JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+
+CREATE TABLE IF NOT EXISTS webhook_deliveries (
+    idempotency_key TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL,
+    received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+

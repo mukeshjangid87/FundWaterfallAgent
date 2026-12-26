@@ -98,3 +98,4 @@ async def create_ledger_entry(
 @app.get("/v1/ledger/entries")
 def list_entries() -> list[dict[str, Any]]:
     return list(_ENTRIES.values())
+

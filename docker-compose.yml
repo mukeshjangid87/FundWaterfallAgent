@@ -22,7 +22,9 @@ services:
     build: .
     command: ["uvicorn", "waterfall_agent.api:app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
-      WATERFALL_API_KEY: dev-api-key
+      WATERFALL_JWT_SECRET: dev-jwt-secret-change-in-prod
+      WATERFALL_JWT_ISSUER: waterfall-auth
+      WATERFALL_JWT_AUDIENCE: waterfall-api
       LEDGER_WEBHOOK_SECRET: dev-webhook-secret
       WATERFALL_DB_PATH: /app/db/waterfall_audit.db
     depends_on:
@@ -30,3 +32,4 @@ services:
       - mock-ledger-api
     ports:
       - "8000:8000"
+

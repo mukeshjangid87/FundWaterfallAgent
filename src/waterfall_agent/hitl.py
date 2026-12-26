@@ -31,7 +31,7 @@ class HITLQueue:
         with self.audit.atomic_write() as conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO hitl_queue (
+                INSERT INTO hitl_queue (
                     proposal_id, fund_id, lp_id, period, entry_kind, amount,
                     citation_id, proposer_id, reviewer_id, status, risk_flags,
                     decision_reason, created_at, decided_at
@@ -58,6 +58,8 @@ class HITLQueue:
         self.audit.log_event(
             event_type="HITL_ENQUEUED",
             proposal_id=proposal.proposal_id,
+            fund_id=proposal.fund_id,
+            lp_id=proposal.lp_id,
             actor_id=proposal.proposer_id,
             payload={"amount": str(proposal.amount), "risk_flags": proposal.risk_flags},
         )
@@ -103,7 +105,7 @@ class HITLQueue:
                 pass
             else:
                 row = conn.execute(
-                    "SELECT status, proposer_id FROM hitl_queue WHERE proposal_id = ?",
+                    "SELECT fund_id, lp_id, status, proposer_id FROM hitl_queue WHERE proposal_id = ?",
                     (proposal_id,),
                 ).fetchone()
                 if not row:
@@ -119,9 +121,12 @@ class HITLQueue:
                     )
                 raise ValueError(f"Concurrent update prevented transition for {proposal_id}")
 
+        row_after = self.audit.conn.execute("SELECT fund_id, lp_id FROM hitl_queue WHERE proposal_id = ?", (proposal_id,)).fetchone()
         self.audit.log_event(
             event_type=event_type,
             proposal_id=proposal_id,
+            fund_id=row_after["fund_id"] if row_after else None,
+            lp_id=row_after["lp_id"] if row_after else None,
             actor_id=reviewer_clean,
             payload={"reason": reason},
         )
@@ -141,3 +146,5 @@ class HITLQueue:
 
     def get_reviewer(self, proposal_id: str) -> Optional[str]:
         return self._get_row(proposal_id)["reviewer_id"]
+
+

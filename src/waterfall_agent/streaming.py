@@ -30,3 +30,4 @@ class StreamRecoveryBuffer:
 
     def assemble(self) -> str:
         return "".join(self.parts)
+

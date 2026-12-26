@@ -38,3 +38,4 @@ class MCPTool:
                         f"Red tool '{self.name}' blocked: {proposal.proposal_id} status is {status.value}."
                     )
         return self._handler(*args, **kwargs)
+

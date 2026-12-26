@@ -49,3 +49,4 @@ class VersionedLRUCache(Generic[K, V]):
         with self._lock:
             self.corpus_version = new_version
             self._data.clear()
+

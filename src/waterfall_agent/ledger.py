@@ -125,6 +125,8 @@ class LedgerWriter:
                 self.audit.log_event(
                     event_type="LEDGER_POSTED",
                     proposal_id=proposal.proposal_id,
+                    fund_id=proposal.fund_id,
+                    lp_id=proposal.lp_id,
                     actor_id=reviewer_id,
                     payload={"idempotency_key": key, "amount": str(proposal.amount), "attempts": attempts},
                 )
@@ -135,41 +137,94 @@ class LedgerWriter:
         original_key: str,
         reviewer_id: str,
         reason: str,
+        proposer_id: Optional[str] = None,
     ) -> dict[str, Any]:
-        """Post an offsetting negative REVERSAL entry referencing original_key."""
-        orig = self.audit.conn.execute(
-            "SELECT * FROM ledger_entries WHERE idempotency_key = ?", (original_key,)
-        ).fetchone()
-        if not orig:
-            raise KeyError(f"Original ledger entry not found: {original_key}")
-
-        already_reversed = self.audit.conn.execute(
-            """
-            SELECT 1 FROM ledger_entries
-            WHERE reverses_key = ? AND entry_kind = ?
-            LIMIT 1
-            """,
-            (original_key, EntryKind.REVERSAL.value),
-        ).fetchone()
-        if already_reversed:
-            raise ValueError(f"Ledger entry already reversed: {original_key}")
-
-        orig_d = dict(orig)
-        rev_amount = -Decimal(orig_d["amount"])
-        rev_proposal = AllocationProposal(
-            proposal_id=f"REV-{orig_d['proposal_id']}",
-            fund_id=orig_d["fund_id"],
-            lp_id=orig_d["lp_id"],
-            period=orig_d["period"],
+        """Post an offsetting negative REVERSAL entry referencing original_key atomically."""
+        rev_proposal_preview = AllocationProposal(
+            proposal_id=f"REV-{original_key}",
+            fund_id="",
+            lp_id="",
+            period="",
             entry_kind=EntryKind.REVERSAL,
-            amount=rev_amount,
-            citation_id=orig_d["citation_id"],
-            proposer_id="AGENT-WF-01",
+            amount=Decimal("0.00"),
+            citation_id="",
+            proposer_id=proposer_id or f"REVERSAL_AGENT:{original_key}",
             reviewer_id=reviewer_id,
             reverses_key=original_key,
             reversal_reason=reason,
         )
-        return self.post_entry(rev_proposal)
+        key = rev_proposal_preview.idempotency_key
+        key_lock = self._get_key_lock(key)
+        now = _utc_now()
+
+        with key_lock:
+            with self.audit.atomic_write() as conn:
+                orig = conn.execute(
+                    "SELECT * FROM ledger_entries WHERE idempotency_key = ?", (original_key,)
+                ).fetchone()
+                if not orig:
+                    raise KeyError(f"Original ledger entry not found: {original_key}")
+
+                already_reversed = conn.execute(
+                    """
+                    SELECT 1 FROM ledger_entries
+                    WHERE reverses_key = ? AND entry_kind = ?
+                    LIMIT 1
+                    """,
+                    (original_key, EntryKind.REVERSAL.value),
+                ).fetchone()
+                if already_reversed:
+                    raise ValueError(f"Ledger entry already reversed: {original_key}")
+
+                orig_d = dict(orig)
+                rev_amount = -Decimal(orig_d["amount"])
+                rev_proposal_id = f"REV-{orig_d['proposal_id']}"
+                rev_proposer_id = proposer_id or f"REVERSAL_AGENT:{orig_d['proposal_id']}"
+
+                cur = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO ledger_entries (
+                        idempotency_key, proposal_id, fund_id, lp_id, period,
+                        entry_kind, amount, citation_id, reviewer_id,
+                        reverses_key, reversal_reason, posted_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        key,
+                        rev_proposal_id,
+                        orig_d["fund_id"],
+                        orig_d["lp_id"],
+                        orig_d["period"],
+                        EntryKind.REVERSAL.value,
+                        str(rev_amount),
+                        orig_d["citation_id"],
+                        reviewer_id,
+                        original_key,
+                        reason,
+                        now,
+                    ),
+                )
+                row = conn.execute(
+                    "SELECT * FROM ledger_entries WHERE idempotency_key = ?", (key,)
+                ).fetchone()
+                inserted = cur.rowcount == 1
+
+            result = dict(row)
+            if inserted:
+                self.audit.log_event(
+                    event_type="LEDGER_REVERSAL_POSTED",
+                    proposal_id=rev_proposal_id,
+                    fund_id=orig_d["fund_id"],
+                    lp_id=orig_d["lp_id"],
+                    actor_id=reviewer_id,
+                    payload={
+                        "idempotency_key": key,
+                        "reverses_key": original_key,
+                        "proposer_id": rev_proposer_id,
+                        "amount": str(rev_amount),
+                    },
+                )
+            return result
 
     def _send_to_dlq(
         self,
@@ -192,5 +247,9 @@ class LedgerWriter:
         self.audit.log_event(
             event_type="LEDGER_DLQ",
             proposal_id=proposal.proposal_id,
+            fund_id=proposal.fund_id,
+            lp_id=proposal.lp_id,
             payload={"error_type": error_type, "message": message, "attempts": attempts},
         )
+
+

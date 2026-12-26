@@ -55,6 +55,8 @@ class AuditStore:
         event_type: str,
         payload: dict[str, Any],
         proposal_id: Optional[str] = None,
+        fund_id: Optional[str] = None,
+        lp_id: Optional[str] = None,
         actor_id: Optional[str] = None,
         model_id: Optional[str] = None,
         prompt_hash: Optional[str] = None,
@@ -68,14 +70,16 @@ class AuditStore:
             self.conn.execute(
                 """
                 INSERT INTO audit_events (
-                    event_type, proposal_id, actor_id, model_id, prompt_hash,
+                    event_type, proposal_id, fund_id, lp_id, actor_id, model_id, prompt_hash,
                     chunk_hashes, input_tokens, output_tokens, latency_ms,
                     payload_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     event_type,
                     proposal_id,
+                    fund_id,
+                    lp_id,
                     actor_id,
                     model_id,
                     prompt_hash,
@@ -106,3 +110,4 @@ class AuditStore:
         """Close the underlying SQLite connection."""
         with self._lock:
             self.conn.close()
+
