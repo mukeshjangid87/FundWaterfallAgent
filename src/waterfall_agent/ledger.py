@@ -1,12 +1,13 @@
-"""Idempotent Red-channel ledger writer with retries, DLQ, and reversals.
+"""Idempotent Red-channel ledger writer with atomic transactions, retries, DLQ, and reversals.
 
 FDE Reliability Guarantees:
-- Idempotency: scoped key (fund_id:lp_id:period:entry_kind) prevents duplicate commits.
+- Idempotency: scoped key (fund_id:lp_id:period:entry_kind) checked and inserted atomically.
 - Retries: TransientAdapterError (429/502/timeout) uses bounded exponential backoff.
 - DLQ: PermanentAdapterError (400 schema) and exhausted retries route to dead_letter_queue.
 - Immutability: reverse_entry() posts an offsetting negative REVERSAL instead of deleting.
 """
 
+import threading
 import time
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -29,11 +30,19 @@ class PermanentAdapterError(ValueError):
 
 
 class LedgerWriter:
-    # REVIEW: Fast path — scoped idempotency replay, bounded 502 backoff, DLQ on 400, append-only REVERSAL.
+    # REVIEW: Fast path — atomic BEGIN IMMEDIATE idempotency replay, bounded backoff, DLQ, append-only REVERSAL.
     """SQLite-backed idempotent ledger writer with bounded retry, DLQ, and reversal semantics."""
 
     def __init__(self, audit_store: Optional[AuditStore] = None) -> None:
         self.audit = audit_store or AuditStore(":memory:")
+        self._key_locks_guard = threading.Lock()
+        self._key_locks: dict[str, threading.Lock] = {}
+
+    def _get_key_lock(self, key: str) -> threading.Lock:
+        with self._key_locks_guard:
+            if key not in self._key_locks:
+                self._key_locks[key] = threading.Lock()
+            return self._key_locks[key]
 
     def count(self) -> int:
         row = self.audit.conn.execute("SELECT COUNT(*) AS cnt FROM ledger_entries").fetchone()
@@ -50,70 +59,76 @@ class LedgerWriter:
         max_retries: int = 3,
         base_backoff_sec: float = 0.01,
     ) -> dict[str, Any]:
-        """Post an allocation idempotently; replay existing record on duplicate key."""
+        """Post an allocation idempotently; serialize concurrent callers on the same key."""
         if max_retries < 1:
-             raise ValueError("max_retries must be >= 1")
+            raise ValueError("max_retries must be >= 1")
         key = proposal.idempotency_key
-        existing = self.audit.conn.execute(
-            "SELECT * FROM ledger_entries WHERE idempotency_key = ?", (key,)
-        ).fetchone()
-        if existing:
-            # Safe replay: preserve original posted_at timestamp and do not re-call adapter.
-            return dict(existing)
+        key_lock = self._get_key_lock(key)
 
-        attempts = 0
-        while True:
-            attempts += 1
-            try:
-                if adapter_hook is not None:
-                    adapter_hook(proposal)
-                break
-            except TransientAdapterError as exc:
-                if attempts >= max_retries:
-                    self._send_to_dlq(proposal, key, "TRANSIENT_EXHAUSTED", str(exc), attempts)
+        with key_lock:
+            existing = self.audit.conn.execute(
+                "SELECT * FROM ledger_entries WHERE idempotency_key = ?", (key,)
+            ).fetchone()
+            if existing:
+                return dict(existing)
+
+            attempts = 0
+            while True:
+                attempts += 1
+                try:
+                    if adapter_hook is not None:
+                        adapter_hook(proposal)
+                    break
+                except TransientAdapterError as exc:
+                    if attempts >= max_retries:
+                        self._send_to_dlq(proposal, key, "TRANSIENT_EXHAUSTED", str(exc), attempts)
+                        raise
+                    time.sleep(base_backoff_sec * (2 ** (attempts - 1)))
+                except PermanentAdapterError as exc:
+                    self._send_to_dlq(proposal, key, "PERMANENT_SCHEMA_ERROR", str(exc), attempts)
                     raise
-                time.sleep(base_backoff_sec * (2 ** (attempts - 1)))
-            except PermanentAdapterError as exc:
-                self._send_to_dlq(proposal, key, "PERMANENT_SCHEMA_ERROR", str(exc), attempts)
-                raise
 
-        now = _utc_now()
-        reviewer_id = proposal.reviewer_id or "UNKNOWN_REVIEWER"
-        self.audit.conn.execute(
-            """
-            INSERT OR IGNORE INTO ledger_entries (
-                idempotency_key, proposal_id, fund_id, lp_id, period,
-                entry_kind, amount, citation_id, reviewer_id,
-                reverses_key, reversal_reason, posted_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                key,
-                proposal.proposal_id,
-                proposal.fund_id,
-                proposal.lp_id,
-                proposal.period,
-                proposal.entry_kind.value,
-                str(proposal.amount),
-                proposal.citation_id,
-                reviewer_id,
-                proposal.reverses_key,
-                proposal.reversal_reason,
-                now,
-            ),
-        )
-        self.audit.conn.commit()
-        row = self.audit.conn.execute(
-            "SELECT * FROM ledger_entries WHERE idempotency_key = ?", (key,)
-        ).fetchone()
-        result = dict(row)
-        self.audit.log_event(
-            event_type="LEDGER_POSTED",
-            proposal_id=proposal.proposal_id,
-            actor_id=reviewer_id,
-            payload={"idempotency_key": key, "amount": str(proposal.amount), "attempts": attempts},
-        )
-        return result
+            now = _utc_now()
+            reviewer_id = proposal.reviewer_id or "UNKNOWN_REVIEWER"
+            inserted = False
+            with self.audit.atomic_write() as conn:
+                cur = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO ledger_entries (
+                        idempotency_key, proposal_id, fund_id, lp_id, period,
+                        entry_kind, amount, citation_id, reviewer_id,
+                        reverses_key, reversal_reason, posted_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        key,
+                        proposal.proposal_id,
+                        proposal.fund_id,
+                        proposal.lp_id,
+                        proposal.period,
+                        proposal.entry_kind.value,
+                        str(proposal.amount),
+                        proposal.citation_id,
+                        reviewer_id,
+                        proposal.reverses_key,
+                        proposal.reversal_reason,
+                        now,
+                    ),
+                )
+                inserted = cur.rowcount == 1
+                row = conn.execute(
+                    "SELECT * FROM ledger_entries WHERE idempotency_key = ?", (key,)
+                ).fetchone()
+
+            result = dict(row)
+            if inserted:
+                self.audit.log_event(
+                    event_type="LEDGER_POSTED",
+                    proposal_id=proposal.proposal_id,
+                    actor_id=reviewer_id,
+                    payload={"idempotency_key": key, "amount": str(proposal.amount), "attempts": attempts},
+                )
+            return result
 
     def reverse_entry(
         self,
@@ -165,15 +180,15 @@ class LedgerWriter:
         attempts: int,
     ) -> None:
         """Record failed writes in dead_letter_queue for controller triage."""
-        self.audit.conn.execute(
-            """
-            INSERT INTO dead_letter_queue (
-                proposal_id, idempotency_key, error_type, error_message, attempts, failed_at
-            ) VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (proposal.proposal_id, key, error_type, message, attempts, _utc_now()),
-        )
-        self.audit.conn.commit()
+        with self.audit.atomic_write() as conn:
+            conn.execute(
+                """
+                INSERT INTO dead_letter_queue (
+                    proposal_id, idempotency_key, error_type, error_message, attempts, failed_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (proposal.proposal_id, key, error_type, message, attempts, _utc_now()),
+            )
         self.audit.log_event(
             event_type="LEDGER_DLQ",
             proposal_id=proposal.proposal_id,

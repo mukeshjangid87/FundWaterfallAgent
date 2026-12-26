@@ -1,16 +1,17 @@
-# Submission Verification Log — FundWaterfallAgent v3.0.0
+# Submission Verification Log — FundWaterfallAgent v3.1.0
 
 Attach or paste the exact local outputs below before final submission.
 
 ## Bundle & Hygiene Check
-- [ ] Extracted `fund-waterfall-agent-v3.0.0-source.zip` into a clean directory
+- [ ] Extracted `fund-waterfall-agent.zip` into a clean directory
 - [ ] Confirmed no `.env` secrets, `__pycache__/`, or `*.pyc` files are included
 - [ ] Confirmed `LICENSE`, `README.md`, `DECISIONS.md`, and `SCOPING.md` are present
 
 ## Local Command Outputs
-- [ ] `python -m pytest -v` (9/9 passing)
-- [ ] `PYTHONPATH=src python scripts/run_golden_evals.py` (`total_cases: 35`, `100.0%` grounding & prompt-injection block)
-- [ ] `PYTHONPATH=src python scripts/demo_realtime.py --mode offline` (exit `0`, `PROP-DEMO-01`, `same_timestamp=True`)
+- [x] `python -m pytest -v` (19/19 passing)
+- [x] `PYTHONPATH=src python scripts/run_golden_evals.py` (`total_cases: 35`, `100.0%` grounding & prompt-injection block)
+- [x] `PYTHONPATH=src python scripts/demo_realtime.py --mode offline` (exit `0`, `PROP-DEMO-01`, `idempotent_replay=True`, `clock_collision=False`)
+- [x] `PYTHONPATH=src python scripts/demo_realtime.py --mode llm` (exit `0`, `PROP-DEMO-01`, `idempotent_replay=True`, `clock_collision=False`)
 
 ```text
 # Paste pytest -v output here
@@ -43,7 +44,8 @@ tests/test_waterfall_evals.py::test_mfn_boundary_conditions[25-50-50-True] PASSE
 tests/test_waterfall_evals.py::test_mfn_boundary_conditions[0-0-50-False] PASSED                                                                                                      [ 94%]
 tests/test_waterfall_evals.py::test_ledger_rejects_double_reversal_and_missing_key PASSED                                                                                             [100%]
 
-==================================================================================== 19 passed in 0.35s =====================================================================================```
+==================================================================================== 19 passed in 0.35s =====================================================================================
+```
 
 ```text
 # Paste run_golden_evals.py output here

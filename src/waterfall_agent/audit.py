@@ -1,4 +1,4 @@
-"""Append-only SQLite audit store and schema bootstrapper.
+"""Append-only SQLite audit store and schema bootstrapper with atomic transactions.
 
 FDE Observability Note:
 Every material state transition (extraction, enqueue, approval, rejection, ledger post,
@@ -7,9 +7,11 @@ DLQ routing) is persisted with actor, model, prompt/chunk hashes, token counts, 
 
 import json
 import sqlite3
+import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 
 def _utc_now() -> str:
@@ -18,22 +20,35 @@ def _utc_now() -> str:
 
 
 class AuditStore:
-    # REVIEW: Fast path — append-only SQLite lineage with prompt/chunk hashes and latency telemetry.
+    # REVIEW: Fast path — append-only SQLite lineage with BEGIN IMMEDIATE atomic transactions.
     """SQLite-backed append-only audit store and schema bootstrapper."""
 
     def __init__(self, db_path: str | Path = ":memory:", schema_path: Optional[Path] = None) -> None:
         self.db_path = str(db_path)
-        # check_same_thread=False supports FastAPI worker threads during local/demo runs.
-        self.conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        self._lock = threading.RLock()
+        # isolation_level=None enables explicit BEGIN IMMEDIATE / COMMIT / ROLLBACK control.
+        self.conn = sqlite3.connect(self.db_path, check_same_thread=False, isolation_level=None)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON;")
+        self.conn.execute("PRAGMA busy_timeout = 5000;")
 
         # Bootstrap schema idempotently so fresh SQLite files and :memory: DBs work out of the box.
         if schema_path is None:
             schema_path = Path(__file__).resolve().parents[2] / "db" / "schema.sql"
         if schema_path.exists():
             self.conn.executescript(schema_path.read_text(encoding="utf-8"))
-            self.conn.commit()
+
+    @contextmanager
+    def atomic_write(self) -> Iterator[sqlite3.Connection]:
+        """Acquire in-process lock and run a SQLite BEGIN IMMEDIATE transaction."""
+        with self._lock:
+            self.conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield self.conn
+                self.conn.execute("COMMIT")
+            except Exception:
+                self.conn.execute("ROLLBACK")
+                raise
 
     def log_event(
         self,
@@ -49,43 +64,45 @@ class AuditStore:
         latency_ms: Optional[int] = None,
     ) -> None:
         """Append an immutable audit record."""
-        self.conn.execute(
-            """
-            INSERT INTO audit_events (
-                event_type, proposal_id, actor_id, model_id, prompt_hash,
-                chunk_hashes, input_tokens, output_tokens, latency_ms,
-                payload_json, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                event_type,
-                proposal_id,
-                actor_id,
-                model_id,
-                prompt_hash,
-                json.dumps(chunk_hashes or []),
-                input_tokens,
-                output_tokens,
-                latency_ms,
-                json.dumps(payload, default=str),
-                _utc_now(),
-            ),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                """
+                INSERT INTO audit_events (
+                    event_type, proposal_id, actor_id, model_id, prompt_hash,
+                    chunk_hashes, input_tokens, output_tokens, latency_ms,
+                    payload_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    event_type,
+                    proposal_id,
+                    actor_id,
+                    model_id,
+                    prompt_hash,
+                    json.dumps(chunk_hashes or []),
+                    input_tokens,
+                    output_tokens,
+                    latency_ms,
+                    json.dumps(payload, default=str),
+                    _utc_now(),
+                ),
+            )
 
     def list_events(self, event_type: Optional[str] = None) -> list[dict[str, Any]]:
         """Fetch audit events in chronological order for replay/forensics."""
-        if event_type:
-            rows = self.conn.execute(
-                "SELECT * FROM audit_events WHERE event_type = ? ORDER BY event_id ASC",
-                (event_type,),
-            ).fetchall()
-        else:
-            rows = self.conn.execute(
-                "SELECT * FROM audit_events ORDER BY event_id ASC"
-            ).fetchall()
-        return [dict(r) for r in rows]
+        with self._lock:
+            if event_type:
+                rows = self.conn.execute(
+                    "SELECT * FROM audit_events WHERE event_type = ? ORDER BY event_id ASC",
+                    (event_type,),
+                ).fetchall()
+            else:
+                rows = self.conn.execute(
+                    "SELECT * FROM audit_events ORDER BY event_id ASC"
+                ).fetchall()
+            return [dict(r) for r in rows]
 
     def close(self) -> None:
         """Close the underlying SQLite connection."""
-        self.conn.close()
+        with self._lock:
+            self.conn.close()

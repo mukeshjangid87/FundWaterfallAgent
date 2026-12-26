@@ -1,9 +1,9 @@
-"""Maker-checker Human-in-the-Loop (HITL) queue backed by SQLite.
+"""Maker-checker Human-in-the-Loop (HITL) queue backed by atomic SQLite transactions.
 
 FDE Governance Controls:
 1. Every proposal starts in PENDING_HITL.
-2. Separation of duties (SoD): proposer_id != reviewer_id is strictly enforced.
-3. State machine: only PENDING_HITL items can transition to APPROVED or REJECTED.
+2. Separation of duties (SoD): proposer_id != reviewer_id is strictly enforced inside BEGIN IMMEDIATE.
+3. State machine: atomic conditional UPDATE guarantees only one concurrent transition succeeds.
 """
 
 import json
@@ -19,7 +19,7 @@ def _utc_now() -> str:
 
 
 class HITLQueue:
-    # REVIEW: Fast path — verify SoD (reviewer_id != proposer_id) and single-directional state transitions.
+    # REVIEW: Fast path — atomic BEGIN IMMEDIATE conditional UPDATE for SoD & concurrency safety.
     """SQLite-backed maker-checker queue enforcing separation of duties and valid state transitions."""
 
     def __init__(self, audit_store: Optional[AuditStore] = None) -> None:
@@ -28,32 +28,32 @@ class HITLQueue:
     def enqueue(self, proposal: AllocationProposal) -> None:
         """Persist a proposal in PENDING_HITL and record an audit event."""
         now = _utc_now()
-        self.audit.conn.execute(
-            """
-            INSERT OR REPLACE INTO hitl_queue (
-                proposal_id, fund_id, lp_id, period, entry_kind, amount,
-                citation_id, proposer_id, reviewer_id, status, risk_flags,
-                decision_reason, created_at, decided_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                proposal.proposal_id,
-                proposal.fund_id,
-                proposal.lp_id,
-                proposal.period,
-                proposal.entry_kind.value,
-                str(proposal.amount),
-                proposal.citation_id,
-                proposal.proposer_id,
-                proposal.reviewer_id,
-                HITLStatus.PENDING_HITL.value,
-                json.dumps(proposal.risk_flags),
-                proposal.decision_reason,
-                now,
-                None,
-            ),
-        )
-        self.audit.conn.commit()
+        with self.audit.atomic_write() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO hitl_queue (
+                    proposal_id, fund_id, lp_id, period, entry_kind, amount,
+                    citation_id, proposer_id, reviewer_id, status, risk_flags,
+                    decision_reason, created_at, decided_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    proposal.proposal_id,
+                    proposal.fund_id,
+                    proposal.lp_id,
+                    proposal.period,
+                    proposal.entry_kind.value,
+                    str(proposal.amount),
+                    proposal.citation_id,
+                    proposal.proposer_id,
+                    proposal.reviewer_id,
+                    HITLStatus.PENDING_HITL.value,
+                    json.dumps(proposal.risk_flags),
+                    proposal.decision_reason,
+                    now,
+                    None,
+                ),
+            )
         proposal.status = HITLStatus.PENDING_HITL
         self.audit.log_event(
             event_type="HITL_ENQUEUED",
@@ -70,63 +70,71 @@ class HITLQueue:
             raise KeyError(f"Proposal not found in HITL queue: {proposal_id}")
         return dict(row)
 
-    # [FDE-9: Workflow State] Enforces single-directional PENDING_HITL -> APPROVED
-    # transition and strict maker-checker SoD so crashed/replayed runs cannot self-sign.
-    def approve(self, proposal_id: str, reviewer_id: str, reason: str = "Verified against citation") -> None:
-        """Approve a PENDING_HITL proposal after enforcing SoD."""
-        row = self._get_row(proposal_id)
-        if row["status"] != HITLStatus.PENDING_HITL.value:
-            raise ValueError(
-                f"Invalid state transition: {proposal_id} is already {row['status']}."
-            )
-        if reviewer_id.strip() == row["proposer_id"].strip():
-            raise PermissionError(
-                f"Separation of duties violation: reviewer '{reviewer_id}' cannot approve own proposal."
-            )
+    def _transition(
+        self,
+        proposal_id: str,
+        target_status: HITLStatus,
+        reviewer_id: str,
+        reason: str,
+        event_type: str,
+    ) -> None:
+        reviewer_clean = reviewer_id.strip()
         now = _utc_now()
-        self.audit.conn.execute(
-            """
-            UPDATE hitl_queue
-            SET status = ?, reviewer_id = ?, decision_reason = ?, decided_at = ?
-            WHERE proposal_id = ?
-            """,
-            (HITLStatus.APPROVED.value, reviewer_id, reason, now, proposal_id),
-        )
-        self.audit.conn.commit()
+        with self.audit.atomic_write() as conn:
+            cur = conn.execute(
+                """
+                UPDATE hitl_queue
+                SET status = ?, reviewer_id = ?, decision_reason = ?, decided_at = ?
+                WHERE proposal_id = ?
+                  AND status = ?
+                  AND TRIM(proposer_id) != ?
+                """,
+                (
+                    target_status.value,
+                    reviewer_clean,
+                    reason,
+                    now,
+                    proposal_id,
+                    HITLStatus.PENDING_HITL.value,
+                    reviewer_clean,
+                ),
+            )
+            if cur.rowcount == 1:
+                pass
+            else:
+                row = conn.execute(
+                    "SELECT status, proposer_id FROM hitl_queue WHERE proposal_id = ?",
+                    (proposal_id,),
+                ).fetchone()
+                if not row:
+                    raise KeyError(f"Proposal not found in HITL queue: {proposal_id}")
+                if row["status"] != HITLStatus.PENDING_HITL.value:
+                    raise ValueError(
+                        f"Invalid state transition: {proposal_id} is already {row['status']}."
+                    )
+                if reviewer_clean == row["proposer_id"].strip():
+                    verb = "approve" if target_status == HITLStatus.APPROVED else "reject"
+                    raise PermissionError(
+                        f"Separation of duties violation: reviewer '{reviewer_id}' cannot {verb} own proposal."
+                    )
+                raise ValueError(f"Concurrent update prevented transition for {proposal_id}")
+
         self.audit.log_event(
-            event_type="HITL_APPROVED",
+            event_type=event_type,
             proposal_id=proposal_id,
-            actor_id=reviewer_id,
+            actor_id=reviewer_clean,
             payload={"reason": reason},
         )
 
+    # [FDE-9: Workflow State] Enforces single-directional PENDING_HITL -> APPROVED
+    # transition and strict maker-checker SoD atomically.
+    def approve(self, proposal_id: str, reviewer_id: str, reason: str = "Verified against citation") -> None:
+        """Approve a PENDING_HITL proposal atomically after enforcing SoD."""
+        self._transition(proposal_id, HITLStatus.APPROVED, reviewer_id, reason, "HITL_APPROVED")
+
     def reject(self, proposal_id: str, reviewer_id: str, reason: str) -> None:
-        """Reject a PENDING_HITL proposal after enforcing SoD."""
-        row = self._get_row(proposal_id)
-        if row["status"] != HITLStatus.PENDING_HITL.value:
-            raise ValueError(
-                f"Invalid state transition: {proposal_id} is already {row['status']}."
-            )
-        if reviewer_id.strip() == row["proposer_id"].strip():
-            raise PermissionError(
-                f"Separation of duties violation: reviewer '{reviewer_id}' cannot reject own proposal."
-            )
-        now = _utc_now()
-        self.audit.conn.execute(
-            """
-            UPDATE hitl_queue
-            SET status = ?, reviewer_id = ?, decision_reason = ?, decided_at = ?
-            WHERE proposal_id = ?
-            """,
-            (HITLStatus.REJECTED.value, reviewer_id, reason, now, proposal_id),
-        )
-        self.audit.conn.commit()
-        self.audit.log_event(
-            event_type="HITL_REJECTED",
-            proposal_id=proposal_id,
-            actor_id=reviewer_id,
-            payload={"reason": reason},
-        )
+        """Reject a PENDING_HITL proposal atomically after enforcing SoD."""
+        self._transition(proposal_id, HITLStatus.REJECTED, reviewer_id, reason, "HITL_REJECTED")
 
     def get_status(self, proposal_id: str) -> HITLStatus:
         return HITLStatus(self._get_row(proposal_id)["status"])

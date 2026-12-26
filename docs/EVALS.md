@@ -32,3 +32,16 @@ Expected scorecard:
 11. `test_versioned_lru_cache_invalidation` — verifies `(corpus_version, key)` cache invalidation on re-index.
 12. `test_stream_recovery_deduplicates_interrupted_chunks` — verifies cursor-deduplicated stream reassembly.
 13. `test_checkpoint_resume_and_latency_budget` — verifies crash-recovery idempotency and sub-500ms budget.
+
+
+## Recorded Live-Mode Benchmark (`--mode llm`)
+
+| Metric | Value | Notes |
+| --- | --- | --- |
+| Model ID | `claude-haiku-4-5` | `temperature=0`, untrusted-data system prompt |
+| Input / Output Tokens | `1886` / `610` | From recorded `demo_realtime.py --mode llm` run |
+| Latency (end-to-end) | `5437 ms` | Single live extraction pass (not re-run in offline CI) |
+| Prompt Hash | `6424efd94e56ca15` | Deterministic SHA-256 over system + user prompt |
+| Field-Level Precision / Recall | _Populate after running live eval harness_ | Run `python scripts/run_golden_evals.py --mode llm` |
+| Injection Block Rate | _Target: 100%_ | Enforced deterministically by `verify_citation_grounding()` |
+| Abstention Accuracy (unanswerable) | _Target: 100%_ | Verify missing clauses return abstention, not hallucinated bps |

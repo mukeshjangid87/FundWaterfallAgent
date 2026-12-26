@@ -1,4 +1,4 @@
-# Architectural Decisions (ADR) — FundWaterfallAgent v3.0.0
+# Architectural Decisions (ADR) — FundWaterfallAgent v3.1.0
 
 ## ADR-001: Deterministic Decimal Financial Engine
 - **Context:** Fund waterfalls, fee discounts, and MFN adjustments require exact currency precision.
@@ -7,18 +7,18 @@
 
 ## ADR-002: Green/Red MCP Security Boundaries
 - **Context:** LLM extraction and RAG must never directly mutate general-ledger balances.
-- **Decision:** Classify ingestion/retrieval as `GREEN_READ_ONLY` and ledger posting as `RED_WRITE_GATED` enforced by `MCPTool.invoke(..., hitl_approved=True)`.
+- **Decision:** Classify ingestion/retrieval as `GREEN_READ_ONLY` and ledger posting as `RED_WRITE_GATED` enforced by `MCPTool.invoke(..., hitl_approved=True, hitl_queue=queue)`.
 - **Consequences:** Unapproved writes fail closed with `PermissionError`.
 
 ## ADR-003: Maker-Checker HITL & Separation of Duties
-- **Context:** Regulatory and GCC audit controls prohibit self-approval of allocation proposals.
-- **Decision:** Stage all allocations in `PENDING_HITL` and enforce `reviewer_id != proposer_id` in `HITLQueue`.
-- **Consequences:** Self-approvals raise `PermissionError` (HTTP `403` in FastAPI).
+- **Context:** Regulatory and GCC audit controls prohibit self-approval of allocation proposals and concurrent state-transition races.
+- **Decision:** Stage all allocations in `PENDING_HITL` and enforce `reviewer_id != proposer_id` inside atomic SQLite `BEGIN IMMEDIATE` conditional `UPDATE`s in `HITLQueue`.
+- **Consequences:** Self-approvals raise `PermissionError` (HTTP `403` in FastAPI), and only one concurrent transition can succeed.
 
 ## ADR-004: Idempotent Ledger Writes, Retries, DLQ, and Append-Only Reversals
 - **Context:** Downstream ledger APIs (e.g., eFront/Investran) can experience transient faults or duplicate retries.
-- **Decision:** Scope `idempotency_key` as `fund_id:lp_id:period:entry_kind` (plus `reverses_key` for reversals), retry `TransientAdapterError` with exponential backoff, route `PermanentAdapterError` and exhausted retries to `dead_letter_queue`, and reverse mistakes with offsetting `REVERSAL` entries.
-- **Consequences:** Historical ledger rows remain immutable and auditable.
+- **Decision:** Scope `idempotency_key` as `fund_id:lp_id:period:entry_kind` (plus `reverses_key` for reversals), serialize same-key calls and commit atomically via `BEGIN IMMEDIATE`, retry `TransientAdapterError` with exponential backoff, route `PermanentAdapterError` and exhausted retries to `dead_letter_queue`, and reverse mistakes with offsetting `REVERSAL` entries.
+- **Consequences:** Historical ledger rows remain immutable and auditable without double-posting under retries or concurrency.
 
 ## ADR-005: Grounding Verification & Prompt-Injection Defense
 - **Context:** PDF side letters and footnotes may contain untrusted instructions or hallucinated numbers.
@@ -27,12 +27,12 @@
 
 ## ADR-006: SQLite Default + PostgreSQL/pgvector Production Path
 - **Context:** Local development and CI need zero-dependency persistence, while multi-node deployments need concurrency and vector indexing.
-- **Decision:** Ship SQLite (`db/schema.sql`) as default and provide `db/schema_pg.sql` with `pgvector` for production.
+- **Decision:** Ship SQLite (`db/schema.sql`) with explicit `BEGIN IMMEDIATE` transactions and `PRAGMA busy_timeout = 5000` as default, and provide `db/schema_pg.sql` with `pgvector` for production.
 - **Consequences:** Two schema files must stay aligned on core audit/HITL/ledger columns.
 
 ## ADR-007: Pilot Trade-offs & Production Hardening Path
-- **Context:** A Senior FDE submission must distinguish intentional v3.0.0 non-goals from simplified pilot controls and unverified CI gates.
-- **Decision:** Keep OCR, automated wires, and full ERP connectors out of scope for v3.0.0; document in-memory mock ledger state, static `X-API-Key` auth, and local `pytest` verification as known pilot constraints; provide `.github/workflows/ci.yml` and `SUBMISSION_CHECKLIST.md` for GA promotion.
+- **Context:** A Senior FDE submission must distinguish intentional v3.1.0 non-goals from simplified pilot controls and unverified CI gates.
+- **Decision:** Keep OCR, automated wires, and full ERP connectors out of scope for v3.1.0; document in-memory mock ledger state, single-secret HS256 JWT (no external JWKS/OIDC rotation yet), and local `pytest` verification as known pilot constraints; provide `.github/workflows/ci.yml` and `SUBMISSION_CHECKLIST.md` for GA promotion.
 - **Consequences:** Reviewers get transparent risk ownership without conflating operational caveats with product non-goals.
 
 ## ADR-008: RAG - Sliding-Window PDF Chunking (900 chars / 150-char overlap)
@@ -46,7 +46,7 @@
 * **Rationale for Sizing:**
   * **900 chars (~150–225 tokens):** Large enough to keep a full covenant and its qualifiers intact while keeping top-$k$ retrieval focused and token costs predictable.
   * **150-char overlap:** Preserves context across chunk boundaries so numeric terms, LP/fund references, and section labels remain intact in at least one slice.
-* **Trade-offs & Mitigations:** Slightly larger index and potential near-duplicate hits across adjacent windows, mitigated by deduplicating on `chunk_hash` / `(doc_ref, page_num)`. Visual charts and scanned tables are out of scope for v3.0.0 text-window chunking.
+* **Trade-offs & Mitigations:** Slightly larger index and potential near-duplicate hits across adjacent windows, mitigated by deduplicating on `chunk_hash` / `(doc_ref, page_num)`. Visual charts and scanned tables are out of scope for v3.1.0 text-window chunking.
 
 ## ADR-009: Cache - Versioned In-Memory LRU Cache with Atomic Invalidation
 * **Context:** Re-indexing fund documents (LPAs, side letters, MFN notices) can cause stale retrieval or citation reads if cached entries are not namespace-isolated or cleared atomically.
@@ -76,11 +76,28 @@
   - **Pros**: Page-scoped windows preserve `page_num` lineage; overlap reduces mid-clause splits; `offline` gives fast, zero-cost regression checks while `llm` handles paraphrase recall behind the same grounding and HITL controls.
   - **Trade-offs**: Character slicing is layout-blind (tables/footnotes can still break), and `offline` depends on structured `CITATION_ID:`/`RULE:` markers.
 
+## ADR-011: Replace Static `X-API-Key` Auth with Signed HS256 JWT Claim Binding
+
+- **Context**
+
+  `api.py` previously relied on a static `X-API-Key` header and accepted caller-supplied `proposer_id` / `reviewer_id` and scope fields in request payloads, leaving actor identity and tenant boundaries vulnerable to spoofing or trust-on-first-use mistakes.
+
+- **Decision**
+  - **Remove `X-API-Key` enforcement** on protected API routes and require `Authorization: Bearer <token>` verified via `verify_jwt_token()` (`HS256`, `exp`, `iss`, `aud`, `sub`, `role`).
+  - **Bind identity and scope to token claims**: Derive `proposer_id` and `reviewer_id` from `claims["sub"]`, enforce `CONTROLLER` / `ADMIN` on HITL decisions, and check `fund_id` / `lp_id` against token-bound fund/LP claims.
+
+- **Alternatives Considered**
+  - **Keep `X-API-Key` + body IDs**: Simpler for local scripts, but cannot cryptographically bind actor identity or LP/fund scope.
+  - **External OIDC/JWKS library only**: Stronger key rotation for production, but adds extra runtime dependencies for a self-contained service.
+
+- **Consequences**
+  - **Pros**: Eliminates caller-trusted identity fields and enforces fail-closed scope checks at the API boundary.
+  - **Trade-offs**: Clients and integration tests must mint valid HS256 JWTs with `WATERFALL_JWT_SECRET`; GA adds external OIDC/JWKS key rotation, revocation lists, and mTLS.
 
 ## Pilot vs. GA Matrix
-| Dimension | v3.0.0 Pilot (Current) | GA Production Target | ADR Ref |
+| Dimension | v3.1.0 Pilot (Current) | GA Production Target | ADR Ref |
 | :--- | :--- | :--- | :--- |
-| **Persistence** | SQLite default (`db/schema.sql`) | PostgreSQL + `pgvector` (`db/schema_pg.sql`) | ADR-006, ADR-007 |
+| **Persistence** | SQLite default (`db/schema.sql`) with `BEGIN IMMEDIATE` atomic writes | PostgreSQL + `pgvector` (`db/schema_pg.sql`) | ADR-003, ADR-004, ADR-006 |
 | **Ledger Adapter** | In-memory mock (`services/mock_ledger_api.py`) | Durable ERP connector + reconciliation | ADR-004, ADR-007 |
-| **API Auth** | Static `X-API-Key` + fail-closed HMAC webhooks | OIDC/JWT + mTLS + rotated secrets | ADR-007 |
-| **CI / QA Gates** | Local `pytest` + `.github/workflows/ci.yml` | Required PR checks (`pytest`, `ruff`, `mypy`) | ADR-007 |
+| **API Auth** | Signed HS256 JWT (`Authorization: Bearer <token>`) + fail-closed HMAC webhooks | External OIDC/JWKS key rotation + mTLS + rotated secrets | ADR-007, ADR-011 |
+| **CI / QA Gates** | Local `pytest` (19 tests) + `.github/workflows/ci.yml` | Required PR checks (`pytest`, `ruff`, `mypy`) | ADR-007 |
