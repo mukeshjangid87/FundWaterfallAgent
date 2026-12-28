@@ -12,7 +12,39 @@
 ## Target KPIs (Release Gates)
 | Metric | Target | Current Status |
 | :--- | :--- | :--- |
-| Real LLM Eval Precision / Recall / Abstention | Reported per run | Pending real messy-doc LLM run (do not fake from fixtures) |
-| Real LLM Eval Cost & Latency | Logged per run | Pending real messy-doc LLM run |
+| Real LLM Eval Precision / Recall / Abstention | Reported per run | Baseline recorded in `SUBMISSION_CHECKLIST.md`; multi-page CI gate planned in Next Roadmap |
+| Real LLM Eval Cost & Latency | Logged per run | Logged in `data/eval/messy_llm_eval_report.json`; per-model/prompt CI gate planned |
 | Bypassable Grounding False Positives | 0 | Enforced by strict unit/section/span checks |
 | Ledger Duplicate Write Rate | 0 | Enforced by idempotency keys & webhook dedup |
+
+## Next Roadmap (Post-v3.2.4)
+
+### 1. Typed fund terms with human confirmation
+- **Problem:** Offline extraction relies on markers in synthetic PDFs, and term binding relies on text patterns. A differently worded LPA will not work.
+- **Build:** A schema for hurdle, carry, catch-up, fees and MFN rules. The LLM fills it with a source quote and page for each field, and a controller confirms it once per fund.
+- **Done when:** A second fund with different wording and terms onboards with no code changes, and a missing field blocks the calculation.
+
+### 2. Fuller waterfall mechanics
+- **Problem:** The preferred return is a simple single-period figure.
+- **Build:** Dated cash flows, compounding preferred return, and European (whole-fund) and American (deal-by-deal) waterfalls.
+- **Done when:** Results match hand-checked spreadsheet examples to the cent.
+
+### 3. Shadow-mode reconciliation
+- **Problem:** There is no evidence the results match a fund team's own numbers.
+- **Build:** Import the team's spreadsheet, compare by LP and tier, and explain each variance. No ledger writes.
+- **Done when:** One full quarter runs side by side with every difference explained.
+
+### 4. Harder evaluation and better retrieval
+- **Problem:** The eval is 30 short, self-labelled clauses, and keyword retrieval may miss unfamiliar wording.
+- **Build:** Long multi-page documents, a second labeller, field-level precision and recall, hybrid search, and an eval gate in CI. Include negations such as `"no discount of 25 bps applies"`.
+- **Done when:** Retrieval recall, extraction accuracy, cost and latency are reported for each model or prompt change.
+
+### 5. Reviewer screen
+- **Problem:** Approvers cannot easily see why an amount was proposed.
+- **Build:** A page showing the tier breakdown, the highlighted source clause, risk flags, and approve or reject with a reason.
+- **Done when:** A reviewer can trace any figure to its source without reading code.
+
+### Smaller fixes
+- Restore tests for webhook deduplication, cross-LP audit access, re-queue safety, cache eviction and MFN boundaries.
+- Add an event ID to the idempotency key, so two real distributions in one quarter do not collide.
+- Let the API use LLM extraction; its ingest path is offline only today.
