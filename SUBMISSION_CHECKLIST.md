@@ -114,4 +114,3 @@ tests/test_waterfall_regressions.py::test_acl_cache_streaming_and_red_mcp_gate P
 ```
 
 - Eval note: 30 hand-written cases, self-labelled (not general accuracy).
-- Rule-guard note: M-01 abstention when commitment input is missing is enforced by a deterministic rule guard, not LLM classification; re-run `run_messy_llm_eval.py --live` and replace the JSON block below so abstention_rate (~0.7333) matches the report.

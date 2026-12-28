@@ -100,8 +100,7 @@ PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # 2 modes to run
 - [SCOPING.md](SCOPING.md) — Problem statement, target KPIs, and rollout phases
 - [DECISIONS.md](DECISIONS.md) — ADR-001 through ADR-012 and Pilot vs. GA matrix
 - [docs/API.md](docs/API.md) — FastAPI endpoints and `curl` walkthrough
-- [docs/EVALS.md](docs/EVALS.md) — 35-case golden evals and test inventory (20 numbered items / 22 pytest cases)
-- [docs/FDE_SCORECARD.md](docs/FDE_SCORECARD.md) — 12-item FDE challenge mapping
+- [docs/EVALS.md](docs/EVALS.md) — 35-case golden evals and test inventory (15 pytest cases)
 - [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md) — Local verification log
 
 ## Glossary (Fund Accounting & Private Markets)
