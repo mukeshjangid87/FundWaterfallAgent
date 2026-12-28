@@ -26,15 +26,3 @@ Expected scorecard:
 | `tests/test_review_v3_2_4.py` | 5 | LPA term binding, period close, eval corpus, paid-in capital |
 | `tests/test_strict_grounding_and_evals.py` | 2 | Unit-aware grounding, eval flags |
 
-## Recorded Live-Mode Benchmark (`--mode llm`)
-
-| Metric | Value | Notes |
-| --- | --- | --- |
-| Model ID | `claude-haiku-4-5` | `temperature=0`, untrusted-data system prompt |
-| Input / Output Tokens | `1886` / `610` | From recorded `demo_realtime.py --mode llm` run |
-| Latency (end-to-end) | `5512 ms` | Matches recorded `SUBMISSION_CHECKLIST.md` `demo_realtime.py --mode llm` run |
-| Prompt Hash | `6424efd94e56ca15` | Deterministic SHA-256 over system + user prompt |
-| Injection Block Rate | _Target: 100%_ | Enforced deterministically by `verify_citation_grounding()` |
-| Abstention Accuracy (unanswerable) | _Target: 100%_ | Verify missing clauses return abstention, not hallucinated bps |
-
-

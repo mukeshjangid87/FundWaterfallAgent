@@ -8,7 +8,7 @@ Attach or paste the exact local outputs below before final submission.
 - [x] Confirmed `LICENSE`, `README.md`, `DECISIONS.md`, and `SCOPING.md` are present
 
 ## Local Command Outputs
-- [x] `python scripts/run_messy_llm_eval.py --live (reports no failures)
+- [x] `python scripts/run_messy_llm_eval.py --live` (reports no failures)
 - [x] `python -m pytest -v` (15/15 passing)
 - [x] `PYTHONPATH=src python scripts/run_golden_evals.py` (`total_cases: 35`, `100.0%` grounding & prompt-injection block)
 - [x] `PYTHONPATH=src python scripts/demo_realtime.py --mode offline` (exit `0`, `PROP-DEMO-01`, `idempotent_replay=True`, `clock_collision=False`)
