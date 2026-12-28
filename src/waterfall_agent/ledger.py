@@ -30,7 +30,6 @@ class PermanentAdapterError(ValueError):
 
 
 class LedgerWriter:
-    # REVIEW: Fast path — atomic BEGIN IMMEDIATE idempotency replay, bounded backoff, DLQ, append-only REVERSAL.
     """SQLite-backed idempotent ledger writer with bounded retry, DLQ, and reversal semantics."""
 
     def __init__(self, audit_store: Optional[AuditStore] = None) -> None:

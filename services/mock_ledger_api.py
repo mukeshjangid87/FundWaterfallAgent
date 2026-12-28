@@ -47,7 +47,6 @@ def healthz() -> dict[str, str]:
 
 
 @app.post("/v1/ledger/entries")
-# [FDE-3: Async Pipeline & FDE-4: Enterprise API Integration] Async FastAPI handler
 # supports fault injection (502/400), idempotent replay (200 vs 201), and non-blocking
 # HMAC-signed webhook callbacks without rolling back committed ledger state.
 async def create_ledger_entry(

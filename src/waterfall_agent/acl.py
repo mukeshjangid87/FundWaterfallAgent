@@ -10,9 +10,6 @@ class AccessPrincipal:
     role: str  # controller | analyst | auditor | viewer
     allowed_funds: frozenset[str]
     allowed_lps: frozenset[str]
-
-
-    # [FDE-5: Document-Level ACL] Fail-closed ABAC/RBAC evaluation enforces fund,
 # LP commitment, and role boundaries prior to serving docs or audit records.
 def authorize_document_access(
     principal: AccessPrincipal,
@@ -28,9 +25,6 @@ def authorize_document_access(
     if lp_id and "*" not in principal.allowed_lps and lp_id not in principal.allowed_lps:
         return False, f"LP_SCOPE_DENIED:{lp_id}"
     return True, "ALLOWED"
-
-
-    # [FDE-5: Document-Level ACL] Pre-retrieval/response filtering prevents cross-LP
 # leakage in multi-tenant GCC workspaces.
 def filter_authorized_docs(principal: AccessPrincipal, docs: Iterable[dict]) -> list[dict]:
     """Filter document metadata records so unauthorized principals never see restricted rows."""

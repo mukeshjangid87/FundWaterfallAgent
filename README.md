@@ -15,44 +15,41 @@ Deterministic-first **Fund Waterfall & LP Covenant Agent** for alternative asset
 ## Architecture
 
 ```text
-+-------------------------------------------------------------------+
-| Entrypoints: FastAPI (api.py) | CLI Demo | Golden Eval Runner     |
-| Auth: Signed HS256 JWT (Bearer) | X-Request-ID | HMAC webhooks    |
-+---------------------------------+---------------------------------+
-                                  |
-         +------------------------+------------------------+
-         | [GREEN_READ_ONLY]                               |
-         v                                                 |
-+---------------------------------+                        |
-| Ingestion & Retrieval (rag.py)  |                        |
-| - PDFs (LPA, SL, MFN, Q2 Fin)   |                        |
-| - Sliding chunks + synonym map  |                        |
-| - ACL/RBAC (acl.py)             |                        |
-| - Versioned LRU Cache (cache.py)|                        |
-| - Grounding + Injection Gate    |                        |
-+----------------+----------------+                        |
-                 | verified citations & bps                |
-                 v                                         |
-+---------------------------------+                        |
-| Deterministic Engine (engine.py)|                        |
-| - Pure Decimal (ROUND_HALF_UP)  |                        |
-| - MFN cap clamp + risk flags    |                        |
-| - Closed-period -> TRUE_UP      |                        |
-+----------------+----------------+                        |
-                 | AllocationProposal (PENDING_HITL)         |
-                 v                                         |
-+---------------------------------+     +------------------+----+
-| Governance & Lineage            |     | [RED_WRITE_GATED]       |
-| - HITLQueue (hitl.py)           |---->| MCPTool gate (mcp_tools.py)|
-|   Atomic BEGIN IMMEDIATE + SoD  |     | LedgerWriter (ledger.py)  |
-| - AuditStore (audit.py)         |     | - Idempotency-Key + locks |
-|   SQLite (pgvector schema in GA)|     | - Backoff retries + DLQ   |
-+---------------------------------+     | - Append-only REVERSAL    |
-                                        +-------------+-----------+
-                                                      |
-                                                      v
-                                        [Mock / ERP Ledger API]
++-------------------------------------------------------------------------+
+| Entrypoints: FastAPI (api.py) | CLI Demo (demo_realtime.py) | Eval CLI  |
+| Auth: HS256 JWT (sub, role, funds/lps) | X-Request-ID | HMAC webhooks  |
++------------------------------------+------------------------------------+
+                                     |
+                                     v  [shared orchestration: pipeline.py]
++------------------------------------+------------------------------------+
+| [GREEN_READ_ONLY] Ingestion & Grounding (rag.py + strict_grounding.py) |
+| - PDFs (LPA, SL, MFN, Q2 Fin) -> 900c/150o chunks + SHA-256 hash       |
+| - ACL/RBAC (acl.py) + Versioned LRU Cache (cache.py) + Injection scan |
+| - Fail-closed check: doc_ref, page, chunk_hash, quote_span, bps/%/sec |
++-----------------+-----------------------------------+-------------------+
+                  | verified citations                | ungrounded + no provenance
+                  v                                   x (HTTP 422 / blocked)
++------------------------------------+
+| Deterministic Engine (engine.py)   |
+| - Decimal (ROUND_HALF_UP)          |
+| - Pro-rata, ROC, pref, catch-up,   |
+|   carry split, MFN cap, TRUE_UP    |
++-----------------+------------------+
+                  | AllocationProposal (PENDING_HITL)
+                  v
++------------------------------------+     +------------------------------+
+| Governance & Lineage               |     | [RED_WRITE_GATED]            |
+| - HITLQueue (hitl.py)              |---->| MCPTool (mcp_tools.py)       |
+|   BEGIN IMMEDIATE + SoD            |     | LedgerWriter (ledger.py)     |
+| - AuditStore (audit.py)            |     | - Idempotency-Key + retries  |
+|   SQLite (pgvector schema in GA)   |     | - DLQ + append-only REVERSAL |
++------------------------------------+     +--------------+---------------+
+                                                          |
+                                                          v
+                                            [Mock / ERP Ledger API]
+
 ```
+
 
 ### Authentication & API Access
 Protected endpoints (`/v1/ingest`, `/v1/proposals/compute`, `/v1/hitl/{proposal_id}/decision`, `/v1/audit/{proposal_id}`) require a signed **HS256 JWT** via `Authorization: Bearer <token>` (replacing the earlier static `X-API-Key` header).
@@ -77,15 +74,27 @@ PDFs (LPA / Side Letter / MFN / Q2 Financials)
 ```bash
 cp .env.example .env
 pip install -e ".[api,dev]"
+python -m pytest -q
+PYTHONPATH=src python scripts/run_golden_evals.py
+PYTHONPATH=src python scripts/demo_realtime.py --mode offline --db :memory:
+
+# With Tokens usage
+PYTHONPATH=src python scripts/run_messy_llm_eval.py --live
 python -m pytest -v
 PYTHONPATH=src python scripts/run_golden_evals.py
 PYTHONPATH=src python scripts/demo_realtime.py --mode offline
 PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # 2 modes to run the demo
 ```
+## Results & Worked Example
+- Waterfall math uses `Decimal` (`ROUND_HALF_UP`) across pro-rata share, return of capital, preferred return, GP catch-up, carry split, and MFN-capped fee offsets.
+- Reconcile the worked example against your spreadsheet before approving a distribution; see `SCOPING.md` for release gates and `docs/customer_story.md` for the one-page adoption summary.
+- Live LLM eval metrics (precision, recall, abstention, cost, latency, and failure cases) must be populated from real runs on messy, unmarked documents rather than hand-written fixtures.
 
-## Scope & Known Limitations
-- **Out of scope (v3.1.0):** Scanned/OCR PDFs, automated outbound wire/ACH release, and full multi-entity ERP connectors.
-- **Pilot trade-offs:** In-memory mock ledger (`services/mock_ledger_api.py`), single-secret HS256 JWT (GA: external OIDC/JWKS key rotation + mTLS), and SQLite default (GA: PostgreSQL + `pgvector`). See `DECISIONS.md` (ADR-007, ADR-011).
+## Limitations
+- Fixture evals (`data/eval/gold_citations.json`) do not substitute for real LLM evals on messy, unmarked PDFs.
+- `--mode llm` in the eval runner requires an explicit live/recorded harness and will not silently fall back to offline mode.
+- Overrides that bypass grounding require explicit provenance and still route through HITL.
+
 
 ## Documentation
 - [SCOPING.md](SCOPING.md) — Problem statement, target KPIs, and rollout phases
@@ -94,24 +103,6 @@ PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # 2 modes to run
 - [docs/EVALS.md](docs/EVALS.md) — 35-case golden evals and test inventory (20 numbered items / 22 pytest cases)
 - [docs/FDE_SCORECARD.md](docs/FDE_SCORECARD.md) — 12-item FDE challenge mapping
 - [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md) — Local verification log
-
-## Key Controls & Integrations
-
-| Term / Mechanism | Short Definition in This Repo |
-| :--- | :--- |
-| **HS256 JWT (Bearer) Auth** | Signed token (`Authorization: Bearer <token>`) binding `sub`, `role`, `fund_id`/`funds`, and `lp_id`/`lps` claims so identity and scope cannot be spoofed via request bodies. |
-| **HMAC-SHA256 (Hash-based Message Authentication Code using SHA-256) Webhooks** | Cryptographic signature (`X-Webhook-Signature`) verified with constant-time comparison (`hmac.compare_digest`) so inbound ledger callbacks fail closed on tampering or missing secrets. |
-| **ACL(Access Control List) / RBAC(Role-Based Access Control)** | Fail-closed authorization checking caller role (`controller`, `analyst`, `auditor`, `viewer`) plus `fund_id` and `lp_id` scope before serving documents or audit rows. |
-| **MCP(Model Context Protocol) Badges (`GREEN` / `RED`)** | Tool policy gates separating read-only extraction (`GREEN_READ_ONLY`) from ledger writes (`RED_WRITE_GATED`), which fail closed unless `hitl_approved=True` (and `HITLQueue` status is `APPROVED` when supplied). |
-| **Grounding Verifier** | Deterministic check confirming a citation's `doc_ref`, `page_num`, and numeric tokens match retrieved chunks—and blocking prompt injections—before math runs. |
-| **Decimal (`ROUND_HALF_UP`)** | Exact base-10 arithmetic (no binary floats) for waterfall splits, fee offsets, and MFN cap clamping to prevent penny drift. |
-| **HITL(Human-in-the-loop) & SoD(Separation of Duties)** | Maker-checker queue pausing proposals in `PENDING_HITL` and enforcing `reviewer_id != proposer_id` inside atomic SQLite `BEGIN IMMEDIATE` transactions. |
-| **Idempotency-Key** | Scoped deduplication key (`fund_id:lp_id:period:entry_kind`, plus `reverses_key` for reversals) checked and inserted atomically with per-key locking so retries return the original ledger record without double-posting. |
-| **Retry, DLQ(Dead-Letter Queue) & Reversal** | Bounded backoff on transient errors (e.g., `502`), dead-letter routing (`dead_letter_queue`) on permanent/exhausted failures, and atomic offsetting negative `REVERSAL` rows (with distinct reversal attribution) instead of deleting history. |
-| **Closed-Period `TRUE_UP`** | Immutability rule routing adjustments for already-closed periods into `TRUE_UP` entries rather than mutating historical distributions. |
-| **Versioned LRU(Least Recently Used) Cache** | Thread-safe cache keyed by `(corpus_version, key)` with atomic version bumps so re-indexed LPA/side-letter revisions cannot serve stale reads. |
-| **Stream Recovery Buffer** | Sequence-deduplicated buffer that reassembles interrupted streaming responses without duplicating committed chunks. |
-| **AuditStore (`audit_events`)** | Append-only lineage log recording actors, model IDs, prompt/chunk hashes, token counts, and latency for forensics. |
 
 ## Glossary (Fund Accounting & Private Markets)
 

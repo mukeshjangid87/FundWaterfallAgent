@@ -15,8 +15,6 @@ class StreamRecoveryBuffer:
     @property
     def last_seq(self) -> int:
         return max(self.seen_seqs) if self.seen_seqs else 0
-
-    # [FDE-7: Streaming Recovery] Monotonic sequence cursor deduplicates replayed
     # SSE/token frames after transport drops or client reconnects.
     def ingest_frame(self, seq: int, text: str, is_final: bool = False) -> bool:
         """Accept frame if seq is unseen; returns True if newly appended."""

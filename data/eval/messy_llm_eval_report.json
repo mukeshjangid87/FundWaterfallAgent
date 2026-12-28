@@ -1,0 +1,16 @@
+{
+  "mode": "live-anthropic",
+  "model_id": "claude-haiku-4-5",
+  "total_cases": 30,
+  "precision": 1.0,
+  "recall": 1.0,
+  "f1": 1.0,
+  "abstention_rate": 0.7333,
+  "rule_guard_note": "M-01 requires_commitment_input guard is deterministic/rule-based, not model success.",
+  "input_tokens": 2989,
+  "output_tokens": 2480,
+  "estimated_cost_usd": 0.015389,
+  "latency_ms": 41069,
+  "raw_responses_path": "data/eval/messy_llm_raw_responses.json",
+  "failures": []
+}

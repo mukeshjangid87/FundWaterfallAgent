@@ -19,7 +19,6 @@ def _utc_now() -> str:
 
 
 class HITLQueue:
-    # REVIEW: Fast path — atomic BEGIN IMMEDIATE conditional UPDATE for SoD & concurrency safety.
     """SQLite-backed maker-checker queue enforcing separation of duties and valid state transitions."""
 
     def __init__(self, audit_store: Optional[AuditStore] = None) -> None:
@@ -28,10 +27,12 @@ class HITLQueue:
     def enqueue(self, proposal: AllocationProposal) -> None:
         """Persist a proposal in PENDING_HITL and record an audit event."""
         now = _utc_now()
+        inserted = False
+        existing_status = HITLStatus.PENDING_HITL
         with self.audit.atomic_write() as conn:
-            conn.execute(
+            cur = conn.execute(
                 """
-                INSERT INTO hitl_queue (
+                INSERT OR IGNORE INTO hitl_queue (
                     proposal_id, fund_id, lp_id, period, entry_kind, amount,
                     citation_id, proposer_id, reviewer_id, status, risk_flags,
                     decision_reason, created_at, decided_at
@@ -54,15 +55,24 @@ class HITLQueue:
                     None,
                 ),
             )
-        proposal.status = HITLStatus.PENDING_HITL
-        self.audit.log_event(
-            event_type="HITL_ENQUEUED",
-            proposal_id=proposal.proposal_id,
-            fund_id=proposal.fund_id,
-            lp_id=proposal.lp_id,
-            actor_id=proposal.proposer_id,
-            payload={"amount": str(proposal.amount), "risk_flags": proposal.risk_flags},
-        )
+            inserted = cur.rowcount == 1
+            if not inserted:
+                row = conn.execute(
+                    "SELECT status FROM hitl_queue WHERE proposal_id = ?",
+                    (proposal.proposal_id,),
+                ).fetchone()
+                if row:
+                    existing_status = HITLStatus(row["status"])
+        proposal.status = existing_status
+        if inserted:
+            self.audit.log_event(
+                event_type="HITL_ENQUEUED",
+                proposal_id=proposal.proposal_id,
+                fund_id=proposal.fund_id,
+                lp_id=proposal.lp_id,
+                actor_id=proposal.proposer_id,
+                payload={"amount": str(proposal.amount), "risk_flags": proposal.risk_flags},
+            )
 
     def _get_row(self, proposal_id: str) -> dict:
         row = self.audit.conn.execute(
@@ -130,8 +140,6 @@ class HITLQueue:
             actor_id=reviewer_clean,
             payload={"reason": reason},
         )
-
-    # [FDE-9: Workflow State] Enforces single-directional PENDING_HITL -> APPROVED
     # transition and strict maker-checker SoD atomically.
     def approve(self, proposal_id: str, reviewer_id: str, reason: str = "Verified against citation") -> None:
         """Approve a PENDING_HITL proposal atomically after enforcing SoD."""

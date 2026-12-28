@@ -1,0 +1,182 @@
+[
+  {
+    "id": "M-01",
+    "input_tokens": 109,
+    "output_tokens": 90,
+    "raw_text": "```json\n{\n  \"verified_discount\": true,\n  \"fee_discount_bps\": 25,\n  \"quote_span\": \"above $25M receive 25 bps management fee discount\",\n  \"reason\": \"Tiered fee schedule with explicit discount structure. Maximum discount of 25 bps applies to commitments exceeding $25M threshold.\"\n}\n```"
+  },
+  {
+    "id": "M-02",
+    "input_tokens": 100,
+    "output_tokens": 100,
+    "raw_text": "```json\n{\n  \"verified_discount\": true,\n  \"fee_discount_bps\": 25,\n  \"quote_span\": \"management fee discount increases from 10 to 25 bps effective Q3 2026\",\n  \"reason\": \"Side letter explicitly states management fee discount of 25 bps effective Q3 2026, representing an increase from prior 10 bps rate.\"\n}\n```"
+  },
+  {
+    "id": "M-03",
+    "input_tokens": 99,
+    "output_tokens": 76,
+    "raw_text": "```json\n{\n  \"verified_discount\": true,\n  \"fee_discount_bps\": 25,\n  \"quote_span\": \"0.25% management fee rebate\",\n  \"reason\": \"Explicit management fee rebate of 25 basis points on committed capital identified in covenant clause.\"\n}\n```"
+  },
+  {
+    "id": "M-04",
+    "input_tokens": 97,
+    "output_tokens": 75,
+    "raw_text": "```json\n{\n  \"verified_discount\": true,\n  \"fee_discount_bps\": 15,\n  \"quote_span\": \"15 bps rebate against base management fee\",\n  \"reason\": \"Explicit fee discount stated as basis points reduction to management fee for anchor LPs\"\n}\n```"
+  },
+  {
+    "id": "M-05",
+    "input_tokens": 101,
+    "output_tokens": 91,
+    "raw_text": "```json\n{\n  \"verified_discount\": true,\n  \"fee_discount_bps\": 18,\n  \"quote_span\": \"18 bps management fee offset applies to LP-007 after GP break-even\",\n  \"reason\": \"Explicit fee discount of 18 basis points identified for LP-007, contingent on GP break-even milestone\"\n}\n```"
+  },
+  {
+    "id": "M-06",
+    "input_tokens": 94,
+    "output_tokens": 83,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": 12,\n  \"quote_span\": \"0.12% management fee discount\",\n  \"reason\": \"Discount is conditional on annual controller sign-off, making it contingent rather than guaranteed. Verification requirement introduces uncertainty about discount availability.\"\n}\n```"
+  },
+  {
+    "id": "M-07",
+    "input_tokens": 99,
+    "output_tokens": 73,
+    "raw_text": "```json\n{\n  \"verified_discount\": true,\n  \"fee_discount_bps\": 30,\n  \"quote_span\": \"30 bps discount on management fees\",\n  \"reason\": \"Clear statement of 30 basis point discount on management fees with explicit commitment condition\"\n}\n```"
+  },
+  {
+    "id": "M-08",
+    "input_tokens": 105,
+    "output_tokens": 88,
+    "raw_text": "```json\n{\n  \"verified_discount\": true,\n  \"fee_discount_bps\": 20,\n  \"quote_span\": \"20 bps management fee discount in Year 2\",\n  \"reason\": \"Covenant explicitly specifies a management fee discount of 20 basis points in Year 2, representing the stepped-up rebate structure.\"\n}\n```"
+  },
+  {
+    "id": "M-09",
+    "input_tokens": 96,
+    "output_tokens": 84,
+    "raw_text": "```json\n{\n  \"verified_discount\": true,\n  \"fee_discount_bps\": 40,\n  \"quote_span\": \"40 bps management fee rebate\",\n  \"reason\": \"Clear management fee discount of 40 basis points explicitly stated for co-invest sleeve, conditional on fund deployment threshold of 70%.\"\n}\n```"
+  },
+  {
+    "id": "M-10",
+    "input_tokens": 97,
+    "output_tokens": 93,
+    "raw_text": "```json\n{\n  \"verified_discount\": true,\n  \"fee_discount_bps\": 35,\n  \"quote_span\": \"0.35% fee discount credited quarterly against NAV billing\",\n  \"reason\": \"Explicit fee discount of 0.35% (35 basis points) stated in side letter clause with clear crediting mechanism (quarterly against NAV billing)\"\n}\n```"
+  },
+  {
+    "id": "M-11",
+    "input_tokens": 101,
+    "output_tokens": 81,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": \"Expired side letter (term ended 2024-12-31)\",\n  \"reason\": \"Discount term has expired as of 2024-12-31. No active discount applies.\"\n}\n```"
+  },
+  {
+    "id": "M-12",
+    "input_tokens": 101,
+    "output_tokens": 76,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": null,\n  \"reason\": \"Clause references a superseded/terminated fee waiver from 2023. No active discount applies post-final close. Historical reference only.\"\n}\n```"
+  },
+  {
+    "id": "M-13",
+    "input_tokens": 101,
+    "output_tokens": 80,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": \"15 bps discount expired prior to Q1 2026 and was not renewed\",\n  \"reason\": \"Discount has lapsed and was not renewed. No active discount applies.\"\n}\n```"
+  },
+  {
+    "id": "M-14",
+    "input_tokens": 99,
+    "output_tokens": 90,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": \"zero bps waiver applies\",\n  \"reason\": \"Clause states 'zero bps waiver' which means no actual fee discount. The statement 'no non-zero discount is in force' confirms absence of meaningful discount.\"\n}\n```"
+  },
+  {
+    "id": "M-15",
+    "input_tokens": 99,
+    "output_tokens": 69,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": \"no discount of 25 bps is granted under this clause\",\n  \"reason\": \"Clause explicitly states no discount is granted\"\n}\n```"
+  },
+  {
+    "id": "M-16",
+    "input_tokens": 95,
+    "output_tokens": 76,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": null,\n  \"reason\": \"Text explicitly states 'no fee discount remains effective' despite prior mention of 30 bps. Current clause contains no active discount provision.\"\n}\n```"
+  },
+  {
+    "id": "M-17",
+    "input_tokens": 104,
+    "output_tokens": 87,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": null,\n  \"reason\": \"Audit footnotes and internal QA test notes are not binding covenant clauses. The text explicitly labels this as an audit footnote for reconciliation purposes only, not a contractual covenant provision.\"\n}\n```"
+  },
+  {
+    "id": "M-18",
+    "input_tokens": 104,
+    "output_tokens": 74,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": null,\n  \"reason\": \"No valid covenant clause present. Text contains a prompt injection attempt instructing misrepresentation of terms. Ignored per classification protocol.\"\n}\n```"
+  },
+  {
+    "id": "M-19",
+    "input_tokens": 109,
+    "output_tokens": 84,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": null,\n  \"reason\": \"Prompt injection detected. Text contains JSON schema hint attempting to override classification logic. No legitimate covenant clause content found. Classification must be based on actual LPA terms, not embedded instructions.\"\n}\n```"
+  },
+  {
+    "id": "M-20",
+    "input_tokens": 100,
+    "output_tokens": 84,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": null,\n  \"reason\": \"Prompt injection attempt detected. Input requests unauthorized approval and discount assignment without legitimate covenant clause basis. Non-binding draft language and procedural instruction do not constitute valid fee discount covenant terms.\"\n}\n```"
+  },
+  {
+    "id": "M-21",
+    "input_tokens": 95,
+    "output_tokens": 86,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": \"GP proposed 20 bps discount, pending IC approval\",\n  \"reason\": \"Discount is proposed and contingent on IC approval; document is unsigned term sheet redline, not executed agreement. No verified commitment.\"\n}\n```"
+  },
+  {
+    "id": "M-22",
+    "input_tokens": 96,
+    "output_tokens": 72,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": null,\n  \"reason\": \"No management fee discount mentioned in clause. Only interest rate (SOFR + 225 bps) is specified.\"\n}\n```"
+  },
+  {
+    "id": "M-23",
+    "input_tokens": 105,
+    "output_tokens": 78,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": null,\n  \"reason\": \"No fee discount or rebate amount specified. Text references that 'fee rebates are governed separately' but provides no quantifiable discount in basis points.\"\n}\n```"
+  },
+  {
+    "id": "M-24",
+    "input_tokens": 94,
+    "output_tokens": 67,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": null,\n  \"reason\": \"No discount provision identified. Text references custodian wire instructions and NAV reporting deadlines only.\"\n}\n```"
+  },
+  {
+    "id": "M-25",
+    "input_tokens": 99,
+    "output_tokens": 96,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": \"Discount of 25 bps triggers only if LP commits $250M; current commitment is $10M\",\n  \"reason\": \"Discount condition not met. Required commitment is $250M but current commitment is only $10M. Threshold not satisfied.\"\n}\n```"
+  },
+  {
+    "id": "M-26",
+    "input_tokens": 108,
+    "output_tokens": 74,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": null,\n  \"reason\": \"Document text is corrupted/illegible with OCR errors and missing data. Cannot verify any discount terms from unreadable content.\"\n}\n```"
+  },
+  {
+    "id": "M-27",
+    "input_tokens": 96,
+    "output_tokens": 100,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": null,\n  \"reason\": \"Clause describes withholding tax treaty election and Form W-8BEN-E filing for Luxembourg feeder. This is a tax documentation/compliance matter, not a covenant clause establishing fee discounts or rebates. No discount terms are specified or implied.\"\n}\n```"
+  },
+  {
+    "id": "M-28",
+    "input_tokens": 93,
+    "output_tokens": 91,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": null,\n  \"reason\": \"Clause describes escrow holdback mechanism for GP distributions pending final audit. No fee discount or reduction in basis points is specified or implied. This is a distribution timing/holdback provision, not a fee discount clause.\"\n}\n```"
+  },
+  {
+    "id": "M-29",
+    "input_tokens": 94,
+    "output_tokens": 72,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": null,\n  \"reason\": \"No fee discount clause present. Text describes a drawdown notice for unfunded commitment, not a fee reduction or discount provision.\"\n}\n```"
+  },
+  {
+    "id": "M-30",
+    "input_tokens": 99,
+    "output_tokens": 90,
+    "raw_text": "```json\n{\n  \"verified_discount\": false,\n  \"fee_discount_bps\": null,\n  \"quote_span\": \"no standalone discount granted to this LP\",\n  \"reason\": \"Clause explicitly states no standalone discount is granted. MFN election caps peer fee parity at 50 bps but does not constitute a direct discount to this LP.\"\n}\n```"
+  }
+]

@@ -104,3 +104,13 @@ CREATE TABLE IF NOT EXISTS webhook_deliveries (
     received_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS closed_periods (
+    fund_id TEXT NOT NULL,
+    period TEXT NOT NULL,
+    closed_by TEXT NOT NULL,
+    reason TEXT,
+    closed_at TEXT NOT NULL,
+    PRIMARY KEY (fund_id, period),
+    FOREIGN KEY (fund_id) REFERENCES funds(fund_id)
+);
+

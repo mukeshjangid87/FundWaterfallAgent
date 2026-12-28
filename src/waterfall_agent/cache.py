@@ -18,8 +18,6 @@ class VersionedLRUCache(Generic[K, V]):
         self._data: OrderedDict[tuple[str, K], V] = OrderedDict()
         self.hits = 0
         self.misses = 0
-
-    # [FDE-6: LRU Cache Debugging] Keyed by (corpus_version, key) under RLock so
     # concurrent readers cannot observe stale entries across re-indexing.
     def get(self, key: K) -> Optional[V]:
         with self._lock:
@@ -41,8 +39,6 @@ class VersionedLRUCache(Generic[K, V]):
             if len(self._data) >= self.max_size:
                 self._data.popitem(last=False)
             self._data[composite] = value
-
-    # [FDE-6: LRU Cache Debugging] Atomic version bump + clear prevents partial
     # invalidation races when new LPA/Side Letter revisions land.
     def invalidate_all(self, new_version: str) -> None:
         """Bump corpus version and clear prior entries atomically."""

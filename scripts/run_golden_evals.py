@@ -11,9 +11,6 @@ from waterfall_agent import (
     detect_prompt_injection,
     verify_citation_grounding,
 )
-
-
-# [FDE-12: Eval Regression] Computes grounding, MFN precision, hallucination,
 # and prompt-injection scorecards across all 35 golden fixtures for CI gating.
 def main() -> None:
     repo_root = Path(__file__).resolve().parent.parent

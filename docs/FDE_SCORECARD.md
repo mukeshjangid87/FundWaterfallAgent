@@ -26,4 +26,14 @@
 | 11 | Structured Output Validation | Good | Deterministic JSON/citation grounding checks (`rag.py`, `demo_realtime.py`) |
 | 12 | AI Evaluation Regression | Strong | 35-case golden eval suite + pytest + CI workflow |
 
+## Post-Review Verification Update (v3.2.1)
+- Fixed GP carry double-counting in `WaterfallEngine`: `tier3_gp_catch_up` uses `pref * carry / (catch_up_rate - carry)` capped at remaining cash, and partial catch-up tiers split remaining catch-up dollars with the LP (`$1M` profit, `$80k` pref, `20%` carry => `$200,000` total GP carry).
+- Enforced `CONTROLLER` / `ADMIN` role check on `allow_ungrounded_override` and `structured_covenant_override` in `src/waterfall_agent/api.py`.
+- Added regression tests covering full/partial catch-up, SoD, idempotency/retries/DLQ, append-only reversals, ACL, versioned LRU cache, stream recovery, and `RED_WRITE_GATED` MCP blocking.
+- Cleaned `[FDE-n]` and `# REVIEW:` comments across source files while preserving this scorecard intact.
 
+## Staff Review Remediation (v3.2.2)
+- Added `tier3_lp_catch_up` and gross-proceeds reconciliation assertion in `WaterfallEngine`.
+- Switched preferred return basis to `paid_in_capital` (with flagged commitment fallback).
+- Bound hurdle/carry/catch-up and closed periods from verified LPA/ledger records.
+- Added 32-clause messy corpus (`data/eval/messy_clauses_32.json`) and eval runner (`scripts/run_messy_llm_eval.py`).

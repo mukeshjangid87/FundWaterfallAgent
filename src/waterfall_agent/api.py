@@ -1,10 +1,4 @@
-"""FastAPI service wrapping FundWaterfallAgent with signed JWT auth, logging, and webhooks.
-
-FDE Infra Notes:
-- HS256 JWT Authorization: Bearer <token> binds sub, role, fund_id/funds, and lp_id/lps.
-- HTTP middleware attaches X-Request-ID and emits structured JSON access logs.
-- HMAC-SHA256 verifies inbound webhook callbacks from the mock eFront/Investran ledger.
-"""
+"""FastAPI service wrapping FundWaterfallAgent with signed JWT auth, logging, and webhooks."""
 
 import base64
 import hashlib
@@ -23,11 +17,12 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel
 
 from .audit import AuditStore
-from .engine import WaterfallEngine
+from .engine import MissingOverrideProvenanceError, UngroundedCitationError, WaterfallEngine
 from .hitl import HITLQueue
 from .ledger import LedgerWriter
 from .mcp_tools import MCPTool
 from .models import LPCommitment, MCPBadge, WaterfallInput
+from .pipeline import compute_and_stage_proposal, run_extraction_pipeline
 from .rag import ClauseExtractorRAG
 
 logger = logging.getLogger("waterfall_api")
@@ -36,6 +31,7 @@ if not logger.handlers:
     handler.setFormatter(logging.Formatter("%(message)s"))
     logger.addHandler(handler)
     logger.setLevel(logging.INFO)
+
 
 @dataclass
 class RuntimeState:
@@ -56,28 +52,20 @@ class RuntimeState:
 
 
 def _resolve_docs_dir(explicit_docs_dir: Optional[str | Path] = None) -> Path:
-    """Resolve the docs directory across editable, wheel, CWD, and env overrides."""
     if explicit_docs_dir is not None:
         return Path(explicit_docs_dir).expanduser().resolve()
     env_docs_dir = (os.getenv("WATERFALL_DOCS_DIR") or "").strip()
     if env_docs_dir:
         return Path(env_docs_dir).expanduser().resolve()
-
     here = Path(__file__).resolve()
-    candidates: list[Path] = []
     for ancestor in here.parents:
         candidate = ancestor / "data" / "docs"
         if candidate.is_dir():
             return candidate
-        candidates.append(candidate)
-
     cwd_candidate = Path.cwd() / "data" / "docs"
     if cwd_candidate.is_dir():
         return cwd_candidate.resolve()
-
-    if len(here.parents) > 2:
-        return here.parents[2] / "data" / "docs"
-    return candidates[0] if candidates else cwd_candidate
+    return here.parents[2] / "data" / "docs" if len(here.parents) > 2 else cwd_candidate
 
 
 def _build_runtime_state(
@@ -190,7 +178,7 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-app = FastAPI(title="FundWaterfallAgent API", version="3.1.0")
+app = FastAPI(title="FundWaterfallAgent API", version="3.2.0")
 
 
 def _log(event: str, **fields: object) -> None:
@@ -203,7 +191,6 @@ def _b64url_decode(segment: str) -> bytes:
 
 
 def verify_jwt_token(token: str, secret: Optional[str] = None) -> dict[str, Any]:
-    """Verify a signed HS256 JWT without external dependencies and return claims."""
     state = get_runtime_state()
     effective_secret = secret if secret is not None else os.getenv("WATERFALL_JWT_SECRET", state.jwt_secret)
     effective_issuer = os.getenv("WATERFALL_JWT_ISSUER", state.jwt_issuer)
@@ -288,9 +275,16 @@ class ComputeRequest(BaseModel):
     return_of_capital: str = "1000000.00"
     hurdle_rate: str = "0.08"
     carry_rate: str = "0.20"
+    catch_up_rate: str = "1.00"
+    accrual_fraction: str = "0.25"
     base_mgmt_fee_rate: str = "0.0150"
     commitment_amount: str = "10000000.00"
-    closed_periods: list[str] = ["2026-Q1", "2026-Q2"]
+    total_fund_commitment: str = "100000000.00"
+    paid_in_capital: Optional[str] = None
+    closed_periods: list[str] = []
+    allow_ungrounded_override: bool = False
+    override_provenance: Optional[str] = None
+    structured_covenant_override: Optional[dict[str, Any]] = None
 
 
 class HITLDecisionRequest(BaseModel):
@@ -310,7 +304,7 @@ def ingest_docs(claims: dict[str, Any] = Depends(require_jwt)) -> dict[str, int]
     if not docs_dir.is_dir():
         raise HTTPException(status_code=500, detail=f"Docs directory not found: {docs_dir}")
     pdfs, chunks = state.rag.ingest_directory(docs_dir)
-    cits = state.rag.extract_all()
+    cits, _ = run_extraction_pipeline(state.rag, mode="offline")
     _log("docs_ingested", actor=claims["sub"], pdfs=pdfs, chunks=chunks, citations=len(cits))
     return {"pdf_count": pdfs, "chunk_count": chunks, "citation_count": len(cits)}
 
@@ -321,11 +315,6 @@ def compute_proposal(req: ComputeRequest, claims: dict[str, Any] = Depends(requi
     _assert_scope(claims, req.fund_id, req.lp_id)
     if not state.rag.citations:
         ingest_docs(claims)
-    sl_cit = state.rag.get_citation("CIT-SL-001")
-    mfn_cit = state.rag.get_citation("CIT-MFN-001")
-    lp_bps = state.rag.extract_fee_discount_bps(sl_cit)
-    peer_bps = state.rag.extract_fee_discount_bps(mfn_cit)
-    _, eff_bps = state.rag.detect_mfn_conflict(lp_bps, peer_bps, mfn_cap_bps=state.mfn_cap_bps)
     inp = WaterfallInput(
         fund_id=req.fund_id,
         period=req.period,
@@ -333,27 +322,45 @@ def compute_proposal(req: ComputeRequest, claims: dict[str, Any] = Depends(requi
         return_of_capital=Decimal(req.return_of_capital),
         hurdle_rate=Decimal(req.hurdle_rate),
         carry_rate=Decimal(req.carry_rate),
+        catch_up_rate=Decimal(req.catch_up_rate),
+        accrual_fraction=Decimal(req.accrual_fraction),
         base_mgmt_fee_rate=Decimal(req.base_mgmt_fee_rate),
         closed_periods=tuple(req.closed_periods),
     )
+    paid_in = Decimal(req.paid_in_capital) if req.paid_in_capital is not None else Decimal("0.00")
     lp = LPCommitment(
         fund_id=req.fund_id,
         lp_id=req.lp_id,
         commitment_amount=Decimal(req.commitment_amount),
-        fee_discount_bps=lp_bps,
+        total_fund_commitment=Decimal(req.total_fund_commitment),
+        paid_in_capital=paid_in,
         has_mfn=True,
         mfn_cap_bps=state.mfn_cap_bps,
     )
-    prop = state.engine.compute_lp_allocation(
-        lp=lp,
-        inp=inp,
-        citation_id=mfn_cit.citation_id,
-        proposal_id=req.proposal_id,
-        effective_discount_bps=eff_bps,
-        grounding_verified=mfn_cit.grounding_verified,
-        proposer_id=str(claims["sub"]),
-    )
-    state.queue.enqueue(prop)
+    if req.allow_ungrounded_override or req.structured_covenant_override:
+        role = str(claims.get("role", "")).upper()
+        if role not in {"CONTROLLER", "ADMIN"}:
+            raise HTTPException(
+                status_code=403,
+                detail="Only CONTROLLER or ADMIN may use ungrounded or covenant overrides.",
+            )
+    try:
+        prop = compute_and_stage_proposal(
+            rag=state.rag,
+            engine=state.engine,
+            queue=state.queue,
+            audit=state.audit_store,
+            lp=lp,
+            inp=inp,
+            proposal_id=req.proposal_id,
+            proposer_id=str(claims["sub"]),
+            mfn_cap_bps=state.mfn_cap_bps,
+            allow_ungrounded_override=req.allow_ungrounded_override,
+            override_provenance=req.override_provenance,
+            structured_covenant_override=req.structured_covenant_override,
+        )
+    except (UngroundedCitationError, MissingOverrideProvenanceError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {
         "proposal_id": prop.proposal_id,
         "amount": str(prop.amount),
@@ -443,6 +450,44 @@ async def ledger_webhook(
     )
     return {"status": "acknowledged", "idempotency_key": delivery_key}
 
+
+class ClosePeriodRequest(BaseModel):
+    fund_id: str = "FUND-PE-IV"
+    period: str
+    reason: str = "Controller period close"
+
+
+@app.post("/v1/funds/{fund_id}/periods/{period}/close")
+def close_period(
+    fund_id: str,
+    period: str,
+    req: Optional[ClosePeriodRequest] = None,
+    claims: dict[str, Any] = Depends(require_jwt),
+) -> dict[str, str]:
+    state = get_runtime_state()
+    role = str(claims.get("role", "")).upper()
+    if role not in {"CONTROLLER", "ADMIN"}:
+        raise HTTPException(status_code=403, detail="Only CONTROLLER or ADMIN may close a period")
+    _assert_scope(claims, fund_id)
+    actor = str(claims["sub"])
+    reason = (req.reason if req and req.reason else "Controller period close").strip()
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    state.audit_store.ensure_fund(fund_id)
+    with state.audit_store.atomic_write() as conn:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO closed_periods (fund_id, period, closed_by, reason, closed_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (fund_id, period, actor, reason, now_iso),
+        )
+    state.audit_store.log_event(
+        event_type="PERIOD_CLOSED",
+        fund_id=fund_id,
+        actor_id=actor,
+        payload={"period": period, "reason": reason},
+    )
+    return {"fund_id": fund_id, "period": period, "status": "CLOSED", "closed_by": actor}
 
 @app.get("/v1/audit/{proposal_id}")
 def get_audit_trail(proposal_id: str, claims: dict[str, Any] = Depends(require_jwt)) -> list[dict]:

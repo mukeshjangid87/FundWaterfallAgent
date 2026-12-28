@@ -12,15 +12,12 @@ from .models import AllocationProposal, HITLStatus, MCPBadge
 
 
 class MCPTool:
-    # REVIEW: Fast path — fail-closed RED_WRITE_GATED check requiring hitl_approved=True.
     """Policy wrapper enforcing GREEN_READ_ONLY vs RED_WRITE_GATED boundaries."""
 
     def __init__(self, name: str, badge: MCPBadge, handler: Callable[..., Any]) -> None:
         self.name = name
         self.badge = badge
         self._handler = handler
-
-    # [FDE-2: Duplicate Agentic Tool Execution] Fail-closed MCP gate ensures
     # RED_WRITE_GATED tools never run on retries without explicit HITL approval.
     def invoke(self, *args: Any, hitl_approved: bool = False, **kwargs: Any) -> Any:
         # Hard fail-closed gate: never allow Red writes without explicit controller sign-off.

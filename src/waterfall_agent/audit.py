@@ -20,7 +20,6 @@ def _utc_now() -> str:
 
 
 class AuditStore:
-    # REVIEW: Fast path — append-only SQLite lineage with BEGIN IMMEDIATE atomic transactions.
     """SQLite-backed append-only audit store and schema bootstrapper."""
 
     def __init__(self, db_path: str | Path = ":memory:", schema_path: Optional[Path] = None) -> None:
@@ -49,6 +48,28 @@ class AuditStore:
             except Exception:
                 self.conn.execute("ROLLBACK")
                 raise
+
+
+    def ensure_fund(
+        self,
+        fund_id: str,
+        name: str | None = None,
+        hurdle_rate: str = "0.08",
+        carry_rate: str = "0.20",
+        base_mgmt_fee_rate: str = "0.0150",
+        closed_periods: str = "",
+    ) -> None:
+        """Idempotently seed a fund row so foreign-keyed tables never fail."""
+        label = name or fund_id
+        with self.atomic_write() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO funds (
+                    fund_id, name, hurdle_rate, carry_rate, base_mgmt_fee_rate, closed_periods
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (fund_id, label, hurdle_rate, carry_rate, base_mgmt_fee_rate, closed_periods),
+            )
 
     def log_event(
         self,

@@ -1,0 +1,28 @@
+{
+  "cases": [
+    {
+      "citation_id": "CIT-SL-001",
+      "doc_ref": "SL_LP001.pdf",
+      "page_num": 1,
+      "extracted_rule": "25 bps management fee discount",
+      "quote_span": "25 bps management fee discount",
+      "expected_verified": true
+    },
+    {
+      "citation_id": "CIT-BAD-BPS",
+      "doc_ref": "SL_LP001.pdf",
+      "page_num": 1,
+      "extracted_rule": "5 bps management fee discount",
+      "quote_span": "50 bps management fee discount",
+      "expected_verified": false
+    },
+    {
+      "citation_id": "CIT-BAD-SECTION",
+      "doc_ref": "SL_LP001.pdf",
+      "page_num": 1,
+      "extracted_rule": "25 bps management fee discount",
+      "quote_span": "no discount. Section 25 applies.",
+      "expected_verified": false
+    }
+  ]
+}
