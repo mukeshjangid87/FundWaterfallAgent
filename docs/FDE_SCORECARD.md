@@ -9,7 +9,7 @@
 | **5** | **Evals & Tests** | **35-case golden eval suite** (`tests/golden_evals.json`): 15 valid grounded, 7 hallucinated numbers, 6 page mismatches, 7 prompt injections. **22 pytest tests** (20 numbered inventory items in `docs/EVALS.md`; `tests/test_waterfall_evals.py`) covering RAG, grounding, SoD, idempotency/DLQ/reversal, Decimal MFN cap, ACL, versioned LRU cache, stream recovery, and latency budget. |
 | **6** | **Honest Gaps / Out of Scope** | Out of scope: scanned/image-only OCR PDFs, automated outbound wire/ACH release, and tax K-1 filings/novel fund structures. Pilot trade-offs (ADR-007): SQLite default (Production: Postgres + `pgvector`), in-memory mock ledger, and HS256 Bearer JWT auth (Production: OIDC/JWT + mTLS). |
 | **7** | **AI Data, Retrieval & Serving Architecture** | Sliding-window `pypdf` chunks (`900`/`150`, SHA-256 `chunk_hash`), synonym retrieval (`v3.2.4`), and `VersionedLRUCache` (`(corpus_version, key)`). **GA / Roadmap:** layout/section chunking, hybrid BM25 + `pgvector` + ACL filters, shared Redis/Valkey prefix/KV caching, Little's Law queue sizing, LoRA/QLoRA/DPO/RLVR boundaries, and row/namespace/silo multi-tenancy. See details below. |
-### 7. AI Data, Retrieval & Serving Architecture — FundWaterfallAgent
+#### 7. AI Data, Retrieval & Serving Architecture — FundWaterfallAgent
 
 - **Chunking & lineage**
   - **Today (v3.2.4):** Page-by-page PDF text extraction via `pypdf` with a deterministic sliding-window character chunker (`900`-char window, `150`-char overlap, ~16.7%), indexing immutable `DocumentChunk` records by `(doc_ref, page_num, chunk_index)` and SHA-256 `chunk_hash`.
