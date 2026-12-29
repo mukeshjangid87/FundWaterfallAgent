@@ -25,4 +25,4 @@ Expected scorecard:
 | `tests/test_waterfall_regressions.py` | 5 | GP catch-up, separation of duties, idempotency and reversal, ACL, cache, MCP gate |
 | `tests/test_review_v3_2_4.py` | 5 | LPA term binding, period close, eval corpus, paid-in capital |
 | `tests/test_strict_grounding_and_evals.py` | 2 | Unit-aware grounding, eval flags |
-
+| `tests/test_access_control.py` | 2 | RBAC denial (VIEWER blocked from proposal compute), cross-fund/LP CONTROLLER HITL approval isolation |
