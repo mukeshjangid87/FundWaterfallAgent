@@ -114,3 +114,4 @@ CREATE TABLE IF NOT EXISTS closed_periods (
     FOREIGN KEY (fund_id) REFERENCES funds(fund_id)
 );
 
+CREATE INDEX IF NOT EXISTS idx_audit_events_proposal_id ON audit_events(proposal_id);

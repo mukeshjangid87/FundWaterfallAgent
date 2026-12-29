@@ -304,10 +304,13 @@ def compute_and_stage_proposal(
         if "fee_discount_bps" in structured_covenant_override and structured_covenant_override["fee_discount_bps"] != lp_bps:
             warnings.append("COVENANT_OVERRIDE_WARNING")
             lp_bps = int(structured_covenant_override["fee_discount_bps"])
+        # LPA binding in resolve_authoritative_waterfall_terms() strictly governs hurdle_rate and carry_rate.
         if "hurdle_rate" in structured_covenant_override and Decimal(str(structured_covenant_override["hurdle_rate"])) != inp.hurdle_rate:
             warnings.append("PROVENANCE_DIVERGENCE_WARNING")
+            warnings.append("LPA_BINDING_OVERRIDES_REQUEST_HURDLE")
         if "carry_rate" in structured_covenant_override and Decimal(str(structured_covenant_override["carry_rate"])) != inp.carry_rate:
             warnings.append("PROVENANCE_DIVERGENCE_WARNING")
+            warnings.append("LPA_BINDING_OVERRIDES_REQUEST_CARRY")
 
     if mfn_cit.mfn_cap_bps is not None and mfn_cit.mfn_cap_bps != mfn_cap_bps:
         warnings.append("PROVENANCE_DIVERGENCE_WARNING")

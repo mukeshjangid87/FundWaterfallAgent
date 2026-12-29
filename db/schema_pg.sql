@@ -84,9 +84,29 @@ CREATE TABLE IF NOT EXISTS audit_events (
 );
 
 
+CREATE TABLE IF NOT EXISTS lp_commitments (
+    fund_id TEXT NOT NULL REFERENCES funds(fund_id),
+    lp_id TEXT NOT NULL,
+    commitment_amount NUMERIC(18,2) NOT NULL,
+    fee_discount_bps INT NOT NULL DEFAULT 0,
+    has_mfn BOOLEAN NOT NULL DEFAULT FALSE,
+    mfn_cap_bps INT NOT NULL DEFAULT 50,
+    PRIMARY KEY (fund_id, lp_id)
+);
+
+CREATE TABLE IF NOT EXISTS closed_periods (
+    fund_id TEXT NOT NULL REFERENCES funds(fund_id),
+    period TEXT NOT NULL,
+    closed_by TEXT NOT NULL,
+    reason TEXT,
+    closed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (fund_id, period)
+);
+
 CREATE TABLE IF NOT EXISTS webhook_deliveries (
     idempotency_key TEXT PRIMARY KEY,
     event_id TEXT NOT NULL,
     received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS idx_audit_events_proposal_id ON audit_events(proposal_id);

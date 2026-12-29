@@ -2,22 +2,6 @@
 
 from __future__ import annotations
 
-def _pct_to_bps_set(text: str) -> set[Decimal]:
-    out: set[Decimal] = set()
-    for m in re.finditer(r"(?<!\d)(\d+(?:\.\d+)?)\s*%", text or ""):
-        out.add(Decimal(m.group(1)) * Decimal("100"))
-    return out
-
-
-
-def _pct_to_bps_values(text: str) -> list:
-    from decimal import Decimal
-    import re
-
-    out = []
-    for m in re.finditer(r"(?<!\d)(\d+(?:\.\d+)?)\s*%", text or ""):
-        out.append(Decimal(m.group(1)) * Decimal("100"))
-    return out
 
 import re
 from dataclasses import dataclass
@@ -26,6 +10,20 @@ from typing import Iterable, Optional
 
 from waterfall_agent.models import ClauseCitation, DocumentChunk
 from waterfall_agent.rag import detect_prompt_injection
+
+
+def _pct_to_bps_set(text: str) -> set[Decimal]:
+    out: set[Decimal] = set()
+    for m in re.finditer(r"(?<!\d)(\d+(?:\.\d+)?)\s*%", text or ""):
+        out.add(Decimal(m.group(1)) * Decimal("100"))
+    return out
+
+
+def _pct_to_bps_values(text: str) -> list[Decimal]:
+    out: list[Decimal] = []
+    for m in re.finditer(r"(?<!\d)(\d+(?:\.\d+)?)\s*%", text or ""):
+        out.append(Decimal(m.group(1)) * Decimal("100"))
+    return out
 
 
 @dataclass(frozen=True)

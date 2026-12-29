@@ -9,7 +9,7 @@ import os
 import time
 import uuid
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Optional
 
@@ -52,6 +52,7 @@ class RuntimeState:
     _jwt_secret_explicit: bool = False
     _jwt_issuer_explicit: bool = False
     _jwt_audience_explicit: bool = False
+    _webhook_secret_explicit: bool = False
 
 
 def _resolve_docs_dir(explicit_docs_dir: Optional[str | Path] = None) -> Path:
@@ -140,6 +141,7 @@ def configure_runtime(
         state._jwt_audience_explicit = True
     if webhook_secret is not None:
         state.webhook_secret = webhook_secret
+        state._webhook_secret_explicit = True
     if mfn_cap_bps is not None:
         state.mfn_cap_bps = mfn_cap_bps
     _runtime_state = state
@@ -375,24 +377,37 @@ def compute_proposal(req: ComputeRequest, claims: dict[str, Any] = Depends(requi
     _assert_scope(claims, req.fund_id, req.lp_id)
     if not state.rag.chunks and not state.rag.citations:
         _ingest_docs_internal(state, actor=str(claims["sub"]))
+    def _parse_decimal(raw_val: str, field_name: str) -> Decimal:
+        try:
+            return Decimal(raw_val)
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid decimal value for '{field_name}': {raw_val!r}",
+            ) from exc
+
     inp = WaterfallInput(
         fund_id=req.fund_id,
         period=req.period,
-        gross_proceeds=Decimal(req.gross_proceeds),
-        return_of_capital=Decimal(req.return_of_capital),
-        hurdle_rate=Decimal(req.hurdle_rate),
-        carry_rate=Decimal(req.carry_rate),
-        catch_up_rate=Decimal(req.catch_up_rate),
-        accrual_fraction=Decimal(req.accrual_fraction),
-        base_mgmt_fee_rate=Decimal(req.base_mgmt_fee_rate),
+        gross_proceeds=_parse_decimal(req.gross_proceeds, "gross_proceeds"),
+        return_of_capital=_parse_decimal(req.return_of_capital, "return_of_capital"),
+        hurdle_rate=_parse_decimal(req.hurdle_rate, "hurdle_rate"),
+        carry_rate=_parse_decimal(req.carry_rate, "carry_rate"),
+        catch_up_rate=_parse_decimal(req.catch_up_rate, "catch_up_rate"),
+        accrual_fraction=_parse_decimal(req.accrual_fraction, "accrual_fraction"),
+        base_mgmt_fee_rate=_parse_decimal(req.base_mgmt_fee_rate, "base_mgmt_fee_rate"),
         closed_periods=tuple(req.closed_periods),
     )
-    paid_in = Decimal(req.paid_in_capital) if req.paid_in_capital is not None else Decimal("0.00")
+    paid_in = (
+        _parse_decimal(req.paid_in_capital, "paid_in_capital")
+        if req.paid_in_capital is not None
+        else Decimal("0.00")
+    )
     lp = LPCommitment(
         fund_id=req.fund_id,
         lp_id=req.lp_id,
-        commitment_amount=Decimal(req.commitment_amount),
-        total_fund_commitment=Decimal(req.total_fund_commitment),
+        commitment_amount=_parse_decimal(req.commitment_amount, "commitment_amount"),
+        total_fund_commitment=_parse_decimal(req.total_fund_commitment, "total_fund_commitment"),
         paid_in_capital=paid_in,
         has_mfn=True,
         mfn_cap_bps=state.mfn_cap_bps,
@@ -464,7 +479,12 @@ async def ledger_webhook(
     x_webhook_signature: Optional[str] = Header(None, alias="X-Webhook-Signature"),
 ) -> dict[str, str]:
     state = get_runtime_state()
-    webhook_secret = os.getenv("LEDGER_WEBHOOK_SECRET", state.webhook_secret)
+    env_webhook_secret = os.getenv("LEDGER_WEBHOOK_SECRET")
+    webhook_secret = (
+        state.webhook_secret
+        if state._webhook_secret_explicit
+        else (env_webhook_secret if env_webhook_secret is not None else state.webhook_secret)
+    )
     raw = await request.body()
     expected = hmac.new(webhook_secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
     if not x_webhook_signature or not hmac.compare_digest(expected, x_webhook_signature):
@@ -481,7 +501,12 @@ async def ledger_webhook(
         payload = json.loads(raw.decode("utf-8"))
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Malformed JSON webhook payload") from exc
-    entry = payload.get("entry", {})
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Webhook payload must be a JSON object")
+    raw_entry = payload.get("entry", {})
+    if not isinstance(raw_entry, dict):
+        raise HTTPException(status_code=400, detail="Webhook entry must be a JSON object")
+    entry = raw_entry
     event_id = (
         request.headers.get("X-Webhook-Event-Id")
         or str(payload.get("event_id") or "")
@@ -555,7 +580,11 @@ def close_period(
 def get_audit_trail(proposal_id: str, claims: dict[str, Any] = Depends(require_jwt)) -> list[dict]:
     _assert_role(claims, "ANALYST", "CONTROLLER", "AUDITOR", "ADMIN")
     state = get_runtime_state()
-    events = [e for e in state.audit_store.list_events() if e.get("proposal_id") == proposal_id]
+    events = (
+        state.audit_store.list_events_for_proposal(proposal_id)
+        if hasattr(state.audit_store, "list_events_for_proposal")
+        else [e for e in state.audit_store.list_events() if e.get("proposal_id") == proposal_id]
+    )
     if not events:
         role = str(claims.get("role", "")).upper()
         if role != "ADMIN":

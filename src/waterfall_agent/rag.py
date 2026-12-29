@@ -136,6 +136,14 @@ def verify_citation_grounding(
     return True, "VERIFIED"
 
 
+def _safe_conf_decimal(conf_raw: object) -> Decimal:
+    try:
+        val = Decimal(str(conf_raw).strip())
+    except (InvalidOperation, TypeError, ValueError):
+        return Decimal("0.0")
+    return val if val.is_finite() else Decimal("0.0")
+
+
 class ClauseExtractorRAG:
     """Green-channel PDF ingestion, overlapping chunker, retriever, and fail-closed verifier."""
 
@@ -238,7 +246,7 @@ class ClauseExtractorRAG:
             doc_ref=chunk.doc_ref,
             section_ref=section_ref,
             extracted_rule=rule,
-            confidence=Decimal(conf_raw),
+            confidence=_safe_conf_decimal(conf_raw),
             page_num=chunk.page_num,
             chunk_hash=chunk.chunk_hash,
             quote_span=quote_span,

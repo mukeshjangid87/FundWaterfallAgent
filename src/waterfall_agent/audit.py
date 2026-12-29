@@ -127,6 +127,15 @@ class AuditStore:
                 ).fetchall()
             return [dict(r) for r in rows]
 
+    def list_events_for_proposal(self, proposal_id: str) -> list[dict[str, Any]]:
+        """Fetch audit events for a single proposal in chronological order."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT * FROM audit_events WHERE proposal_id = ? ORDER BY event_id ASC",
+                (proposal_id,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
     def close(self) -> None:
         """Close the underlying SQLite connection."""
         with self._lock:

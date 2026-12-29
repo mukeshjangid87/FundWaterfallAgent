@@ -205,3 +205,69 @@ def test_fail_closed_staging_and_provenance_override() -> None:
     assert prop.override_provenance == "CFO-TICKET-402"
     assert "COVENANT_OVERRIDE_WARNING" in prop.risk_flags
     assert "UNGROUNDED_CITATION_OVERRIDE" in prop.risk_flags
+
+
+def test_compute_and_stage_proposal_happy_path_verified_citations() -> None:
+    audit = AuditStore(":memory:")
+    queue = HITLQueue(audit)
+    engine = WaterfallEngine()
+    rag = ClauseExtractorRAG()
+    rag.citations["CIT-LPA-01"] = ClauseCitation(
+        citation_id="CIT-LPA-01",
+        fund_id="FUND-PE-IV",
+        lp_id=None,
+        doc_type="LPA",
+        doc_ref="LPA.pdf",
+        section_ref="Art. 5",
+        extracted_rule="8% preferred hurdle; 20% carry",
+        confidence=Decimal("0.99"),
+        grounding_verified=True,
+        verification_notes="VERIFIED",
+    )
+    rag.citations["CIT-SL-001"] = ClauseCitation(
+        citation_id="CIT-SL-001",
+        fund_id="FUND-PE-IV",
+        lp_id="LP-001",
+        doc_type="SIDE_LETTER",
+        doc_ref="SL_LP001.pdf",
+        section_ref="Sec. 3",
+        extracted_rule="25 bps discount",
+        confidence=Decimal("0.95"),
+        grounding_verified=True,
+        verification_notes="VERIFIED",
+    )
+    rag.citations["CIT-MFN-001"] = ClauseCitation(
+        citation_id="CIT-MFN-001",
+        fund_id="FUND-PE-IV",
+        lp_id="LP-001",
+        doc_type="MFN",
+        doc_ref="MFN_ELECTION_Q3.pdf",
+        section_ref="Sec. 1",
+        extracted_rule="50 bps discount",
+        confidence=Decimal("0.95"),
+        grounding_verified=True,
+        verification_notes="VERIFIED",
+    )
+    lp = LPCommitment("FUND-PE-IV", "LP-001", Decimal("10000000.00"), fee_discount_bps=25, has_mfn=True)
+    inp = WaterfallInput(
+        fund_id="FUND-PE-IV",
+        period="2026-Q3",
+        gross_proceeds=Decimal("2000000.00"),
+        return_of_capital=Decimal("1000000.00"),
+        hurdle_rate=Decimal("0.08"),
+        carry_rate=Decimal("0.20"),
+        base_mgmt_fee_rate=Decimal("0.0150"),
+    )
+    proposal = compute_and_stage_proposal(
+        rag=rag,
+        engine=engine,
+        queue=queue,
+        audit=audit,
+        lp=lp,
+        inp=inp,
+        proposal_id="P-HAPPY-01",
+        proposer_id="AGENT-WF-01",
+        mfn_cap_bps=50,
+    )
+    assert proposal.proposal_id == "P-HAPPY-01"
+    assert proposal.citation_id == "CIT-MFN-001"

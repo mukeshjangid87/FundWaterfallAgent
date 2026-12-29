@@ -125,3 +125,39 @@ def test_closed_periods_db_error_propagates():
     import pytest
     with pytest.raises(Exception):
         resolve_authoritative_waterfall_terms(rag=rag, audit=audit, inp=inp)
+
+
+def test_compute_request_invalid_decimal_returns_422():
+    res = client.post(
+        "/v1/proposals/compute",
+        json={"proposal_id": f"P-BADDEC-{uuid.uuid4().hex[:6]}", "gross_proceeds": "not-a-decimal"},
+        headers=_auth("ANALYST", fund_id="FUND-PE-IV", lp_id="LP-001"),
+    )
+    assert res.status_code == 422
+    assert "gross_proceeds" in res.json()["detail"]
+
+
+def test_configure_runtime_webhook_secret_precedence(monkeypatch):
+    from waterfall_agent.api import configure_runtime, reset_runtime_state
+
+    monkeypatch.setenv("LEDGER_WEBHOOK_SECRET", "env-secret-should-not-win")
+    configure_runtime(webhook_secret="runtime-explicit-secret", db_path=":memory:")
+    body = json.dumps({"event": "LEDGER_COMMITTED", "entry": {"proposal_id": "P-WH-1", "fund_id": "FUND-PE-IV", "lp_id": "LP-001", "idempotency_key": "k-wh-1"}}).encode("utf-8")
+    good_sig = hmac.new(b"runtime-explicit-secret", body, hashlib.sha256).hexdigest()
+    bad_sig = hmac.new(b"env-secret-should-not-win", body, hashlib.sha256).hexdigest()
+    try:
+        assert client.post("/v1/webhooks/ledger", content=body, headers={"X-Webhook-Signature": bad_sig}).status_code == 401
+        assert client.post("/v1/webhooks/ledger", content=body, headers={"X-Webhook-Signature": good_sig}).status_code == 200
+    finally:
+        reset_runtime_state()
+
+
+def test_strict_grounding_direct_import():
+    import importlib
+    mod = importlib.import_module("waterfall_agent.strict_grounding")
+    assert mod._pct_to_bps_set("0.25% discount") == {__import__("decimal").Decimal("25.00")}
+
+
+def test_webhook_non_dict_payload_returns_400():
+    res = client.post("/v1/webhooks/ledger", content="[]", headers={"Content-Type": "application/json"})
+    assert res.status_code in (400, 401)

@@ -21,6 +21,7 @@ Tokens are HS256, signed with `WATERFALL_JWT_SECRET`. Claims: `sub`, `role`, `ex
 - Approve or reject: `CONTROLLER`, `ADMIN`, and not the proposer
 - Non-admins need matching fund and LP claims to compute, approve, or read audit events (including fail-closed scope checks on empty/unknown proposal trails)
 - Cold-start auto-ingest on `/v1/proposals/compute` uses an internal mode-aware helper (never re-invoking the `Depends` route) and respects `WATERFALL_INGEST_MODE`
+- Malformed decimal strings on `ComputeRequest` return HTTP `422`; explicit `configure_runtime(webhook_secret=...)` takes precedence over `LEDGER_WEBHOOK_SECRET`
 
 ## Walkthrough
 
