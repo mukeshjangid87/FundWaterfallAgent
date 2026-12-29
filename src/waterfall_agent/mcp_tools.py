@@ -5,7 +5,8 @@ LLMs and ingestion pipelines operate on GREEN_READ_ONLY tools. Any RED_WRITE_GAT
 handler must explicitly receive hitl_approved=True, otherwise PermissionError is raised.
 """
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from .hitl import HITLQueue
 from .models import AllocationProposal, HITLStatus, MCPBadge
@@ -18,6 +19,7 @@ class MCPTool:
         self.name = name
         self.badge = badge
         self._handler = handler
+
     # RED_WRITE_GATED tools never run on retries without explicit HITL approval.
     def invoke(self, *args: Any, hitl_approved: bool = False, **kwargs: Any) -> Any:
         # Hard fail-closed gate: never allow Red writes without explicit controller sign-off.
@@ -27,7 +29,11 @@ class MCPTool:
             )
         if self.badge == MCPBadge.RED_WRITE_GATED:
             queue: HITLQueue | None = kwargs.pop("hitl_queue", None)
-            proposal = args[0] if args and isinstance(args[0], AllocationProposal) else kwargs.get("proposal")
+            proposal = (
+                args[0]
+                if args and isinstance(args[0], AllocationProposal)
+                else kwargs.get("proposal")
+            )
             if queue is not None and proposal is not None:
                 status = queue.get_status(proposal.proposal_id)
                 if status != HITLStatus.APPROVED:
@@ -35,4 +41,3 @@ class MCPTool:
                         f"Red tool '{self.name}' blocked: {proposal.proposal_id} status is {status.value}."
                     )
         return self._handler(*args, **kwargs)
-

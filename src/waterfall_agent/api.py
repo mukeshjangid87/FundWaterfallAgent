@@ -11,13 +11,17 @@ import uuid
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel
 
 from .audit import AuditStore
-from .engine import MissingOverrideProvenanceError, UngroundedCitationError, WaterfallEngine
+from .engine import (
+    MissingOverrideProvenanceError,
+    UngroundedCitationError,
+    WaterfallEngine,
+)
 from .hitl import HITLQueue
 from .ledger import LedgerWriter
 from .mcp_tools import MCPTool
@@ -55,7 +59,7 @@ class RuntimeState:
     _webhook_secret_explicit: bool = False
 
 
-def _resolve_docs_dir(explicit_docs_dir: Optional[str | Path] = None) -> Path:
+def _resolve_docs_dir(explicit_docs_dir: str | Path | None = None) -> Path:
     if explicit_docs_dir is not None:
         return Path(explicit_docs_dir).expanduser().resolve()
     env_docs_dir = (os.getenv("WATERFALL_DOCS_DIR") or "").strip()
@@ -73,8 +77,8 @@ def _resolve_docs_dir(explicit_docs_dir: Optional[str | Path] = None) -> Path:
 
 
 def _build_runtime_state(
-    db_path: Optional[str] = None,
-    docs_dir: Optional[str | Path] = None,
+    db_path: str | None = None,
+    docs_dir: str | Path | None = None,
 ) -> RuntimeState:
     resolved_db = db_path or os.getenv("WATERFALL_DB_PATH", "db/waterfall_audit.db")
     store = AuditStore(resolved_db)
@@ -82,7 +86,9 @@ def _build_runtime_state(
     wf_engine = WaterfallEngine()
     hitl_queue = HITLQueue(store)
     ledger_writer = LedgerWriter(store)
-    red_tool = MCPTool("post_ledger_entry", MCPBadge.RED_WRITE_GATED, ledger_writer.post_entry)
+    red_tool = MCPTool(
+        "post_ledger_entry", MCPBadge.RED_WRITE_GATED, ledger_writer.post_entry
+    )
     return RuntimeState(
         jwt_secret=os.getenv("WATERFALL_JWT_SECRET", "dev-jwt-secret-change-in-prod"),
         jwt_issuer=os.getenv("WATERFALL_JWT_ISSUER", "waterfall-auth"),
@@ -101,7 +107,7 @@ def _build_runtime_state(
     )
 
 
-_runtime_state: Optional[RuntimeState] = None
+_runtime_state: RuntimeState | None = None
 
 
 def get_runtime_state() -> RuntimeState:
@@ -113,14 +119,14 @@ def get_runtime_state() -> RuntimeState:
 
 def configure_runtime(
     *,
-    db_path: Optional[str] = None,
-    docs_dir: Optional[str | Path] = None,
-    jwt_secret: Optional[str] = None,
-    jwt_issuer: Optional[str] = None,
-    jwt_audience: Optional[str] = None,
-    webhook_secret: Optional[str] = None,
-    mfn_cap_bps: Optional[int] = None,
-    audit_store: Optional[AuditStore] = None,
+    db_path: str | None = None,
+    docs_dir: str | Path | None = None,
+    jwt_secret: str | None = None,
+    jwt_issuer: str | None = None,
+    jwt_audience: str | None = None,
+    webhook_secret: str | None = None,
+    mfn_cap_bps: int | None = None,
+    audit_store: AuditStore | None = None,
 ) -> RuntimeState:
     global _runtime_state
     prev = _runtime_state
@@ -129,7 +135,9 @@ def configure_runtime(
         state.audit_store = audit_store
         state.queue = HITLQueue(audit_store)
         state.ledger = LedgerWriter(audit_store)
-        state.red_post_tool = MCPTool("post_ledger_entry", MCPBadge.RED_WRITE_GATED, state.ledger.post_entry)
+        state.red_post_tool = MCPTool(
+            "post_ledger_entry", MCPBadge.RED_WRITE_GATED, state.ledger.post_entry
+        )
     if jwt_secret is not None:
         state.jwt_secret = jwt_secret
         state._jwt_secret_explicit = True
@@ -148,8 +156,8 @@ def configure_runtime(
     if prev is not None and prev.audit_store is not state.audit_store:
         try:
             prev.audit_store.close()
-        except Exception:
-            pass
+        except (OSError, RuntimeError) as exc:
+            logger.warning("Failed closing previous audit store: %s", exc)
     return state
 
 
@@ -158,8 +166,8 @@ def reset_runtime_state() -> None:
     if _runtime_state is not None:
         try:
             _runtime_state.audit_store.close()
-        except Exception:
-            pass
+        except (OSError, RuntimeError) as exc:
+            logger.warning("Failed closing runtime audit store: %s", exc)
     _runtime_state = None
 
 
@@ -198,7 +206,7 @@ def _b64url_decode(segment: str) -> bytes:
     return base64.urlsafe_b64decode(segment + padding)
 
 
-def verify_jwt_token(token: str, secret: Optional[str] = None) -> dict[str, Any]:
+def verify_jwt_token(token: str, secret: str | None = None) -> dict[str, Any]:
     state = get_runtime_state()
     env_secret = os.getenv("WATERFALL_JWT_SECRET")
     env_issuer = os.getenv("WATERFALL_JWT_ISSUER")
@@ -210,11 +218,15 @@ def verify_jwt_token(token: str, secret: Optional[str] = None) -> dict[str, Any]
     else:
         effective_secret = env_secret if env_secret is not None else state.jwt_secret
 
-    effective_issuer = state.jwt_issuer if state._jwt_issuer_explicit else (
-        env_issuer if env_issuer is not None else state.jwt_issuer
+    effective_issuer = (
+        state.jwt_issuer
+        if state._jwt_issuer_explicit
+        else (env_issuer if env_issuer is not None else state.jwt_issuer)
     )
-    effective_audience = state.jwt_audience if state._jwt_audience_explicit else (
-        env_audience if env_audience is not None else state.jwt_audience
+    effective_audience = (
+        state.jwt_audience
+        if state._jwt_audience_explicit
+        else (env_audience if env_audience is not None else state.jwt_audience)
     )
     parts = token.split(".")
     if len(parts) != 3:
@@ -227,10 +239,16 @@ def verify_jwt_token(token: str, secret: Optional[str] = None) -> dict[str, Any]
         raise HTTPException(status_code=401, detail="Invalid JWT encoding") from exc
     if header.get("alg") != "HS256":
         raise HTTPException(status_code=401, detail="Unsupported JWT algorithm")
-    signing_input = f"{header_b64}.{payload_b64}".encode("utf-8")
-    expected_sig = base64.urlsafe_b64encode(
-        hmac.new(effective_secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
-    ).rstrip(b"=").decode("utf-8")
+    signing_input = f"{header_b64}.{payload_b64}".encode()
+    expected_sig = (
+        base64.urlsafe_b64encode(
+            hmac.new(
+                effective_secret.encode("utf-8"), signing_input, hashlib.sha256
+            ).digest()
+        )
+        .rstrip(b"=")
+        .decode("utf-8")
+    )
     if not hmac.compare_digest(expected_sig, sig_b64):
         raise HTTPException(status_code=401, detail="Invalid JWT signature")
     now = int(time.time())
@@ -246,7 +264,9 @@ def verify_jwt_token(token: str, secret: Optional[str] = None) -> dict[str, Any]
         try:
             nbf_ts = int(payload["nbf"])
         except (TypeError, ValueError) as exc:
-            raise HTTPException(status_code=401, detail="Invalid JWT nbf claim") from exc
+            raise HTTPException(
+                status_code=401, detail="Invalid JWT nbf claim"
+            ) from exc
         if nbf_ts > now:
             raise HTTPException(status_code=401, detail="JWT token not yet valid")
     if effective_issuer and payload.get("iss") != effective_issuer:
@@ -258,31 +278,43 @@ def verify_jwt_token(token: str, secret: Optional[str] = None) -> dict[str, Any]
     return payload
 
 
-def require_jwt(authorization: Optional[str] = Header(None, alias="Authorization")) -> dict[str, Any]:
+def require_jwt(
+    authorization: str | None = Header(None, alias="Authorization"),
+) -> dict[str, Any]:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing Bearer JWT token")
     token = authorization[len("Bearer ") :].strip()
     return verify_jwt_token(token)
 
+
 def _assert_role(claims: dict[str, Any], *allowed: str) -> None:
     if str(claims.get("role", "")).upper() not in allowed:
-        raise HTTPException(status_code=403, detail="Role not permitted for this action")
+        raise HTTPException(
+            status_code=403, detail="Role not permitted for this action"
+        )
 
 
-def _assert_scope(claims: dict[str, Any], fund_id: str, lp_id: Optional[str] = None) -> None:
+def _assert_scope(
+    claims: dict[str, Any], fund_id: str, lp_id: str | None = None
+) -> None:
     if str(claims.get("role", "")).upper() == "ADMIN":
         return
     allowed_funds = set(claims.get("funds", []))
     if claims.get("fund_id"):
         allowed_funds.add(claims["fund_id"])
     if fund_id not in allowed_funds:
-        raise HTTPException(status_code=403, detail=f"Token not authorized for fund {fund_id}")
+        raise HTTPException(
+            status_code=403, detail=f"Token not authorized for fund {fund_id}"
+        )
     if lp_id is not None:
         allowed_lps = set(claims.get("lps", []))
         if claims.get("lp_id"):
             allowed_lps.add(claims["lp_id"])
         if lp_id not in allowed_lps:
-            raise HTTPException(status_code=403, detail=f"Token not authorized for LP {lp_id}")
+            raise HTTPException(
+                status_code=403, detail=f"Token not authorized for LP {lp_id}"
+            )
+
 
 @app.middleware("http")
 async def add_request_logging(request: Request, call_next):
@@ -316,11 +348,11 @@ class ComputeRequest(BaseModel):
     base_mgmt_fee_rate: str = "0.0150"
     commitment_amount: str = "10000000.00"
     total_fund_commitment: str = "100000000.00"
-    paid_in_capital: Optional[str] = None
+    paid_in_capital: str | None = None
     closed_periods: list[str] = []
     allow_ungrounded_override: bool = False
-    override_provenance: Optional[str] = None
-    structured_covenant_override: Optional[dict[str, Any]] = None
+    override_provenance: str | None = None
+    structured_covenant_override: dict[str, Any] | None = None
 
 
 class HITLDecisionRequest(BaseModel):
@@ -336,17 +368,23 @@ def healthz() -> dict[str, str]:
 def _ingest_docs_internal(
     state: RuntimeState,
     actor: str,
-    mode: Optional[str] = None,
+    mode: str | None = None,
 ) -> dict[str, int]:
     docs_dir = _resolve_docs_dir(state.docs_dir)
     if not docs_dir.is_dir():
-        raise HTTPException(status_code=500, detail=f"Docs directory not found: {docs_dir}")
+        raise HTTPException(
+            status_code=500, detail=f"Docs directory not found: {docs_dir}"
+        )
     effective_mode = (
-        mode
-        or os.getenv("WATERFALL_INGEST_MODE")
-        or getattr(state.rag, "mode", "offline")
-        or "offline"
-    ).strip().lower()
+        (
+            mode
+            or os.getenv("WATERFALL_INGEST_MODE")
+            or getattr(state.rag, "mode", "offline")
+            or "offline"
+        )
+        .strip()
+        .lower()
+    )
     if effective_mode not in {"offline", "llm"}:
         effective_mode = "offline"
     pdfs, chunks = state.rag.ingest_directory(docs_dir)
@@ -371,12 +409,15 @@ def ingest_docs(claims: dict[str, Any] = Depends(require_jwt)) -> dict[str, int]
 
 
 @app.post("/v1/proposals/compute")
-def compute_proposal(req: ComputeRequest, claims: dict[str, Any] = Depends(require_jwt)) -> dict:
+def compute_proposal(
+    req: ComputeRequest, claims: dict[str, Any] = Depends(require_jwt)
+) -> dict:
     _assert_role(claims, "ANALYST", "CONTROLLER", "ADMIN")
     state = get_runtime_state()
     _assert_scope(claims, req.fund_id, req.lp_id)
     if not state.rag.chunks and not state.rag.citations:
         _ingest_docs_internal(state, actor=str(claims["sub"]))
+
     def _parse_decimal(raw_val: str, field_name: str) -> Decimal:
         try:
             return Decimal(raw_val)
@@ -407,7 +448,9 @@ def compute_proposal(req: ComputeRequest, claims: dict[str, Any] = Depends(requi
         fund_id=req.fund_id,
         lp_id=req.lp_id,
         commitment_amount=_parse_decimal(req.commitment_amount, "commitment_amount"),
-        total_fund_commitment=_parse_decimal(req.total_fund_commitment, "total_fund_commitment"),
+        total_fund_commitment=_parse_decimal(
+            req.total_fund_commitment, "total_fund_commitment"
+        ),
         paid_in_capital=paid_in,
         has_mfn=True,
         mfn_cap_bps=state.mfn_cap_bps,
@@ -455,7 +498,9 @@ def hitl_decision(
     state = get_runtime_state()
     role = str(claims.get("role", "")).upper()
     if role not in {"CONTROLLER", "ADMIN"}:
-        raise HTTPException(status_code=403, detail="Only CONTROLLER or ADMIN may decide HITL proposals")
+        raise HTTPException(
+            status_code=403, detail="Only CONTROLLER or ADMIN may decide HITL proposals"
+        )
     reviewer_id = str(claims["sub"])
     try:
         row = state.queue._get_row(proposal_id)
@@ -465,47 +510,68 @@ def hitl_decision(
         elif req.decision.upper() == "REJECTED":
             state.queue.reject(proposal_id, reviewer_id=reviewer_id, reason=req.reason)
         else:
-            raise HTTPException(status_code=400, detail="decision must be APPROVED or REJECTED")
+            raise HTTPException(
+                status_code=400, detail="decision must be APPROVED or REJECTED"
+            )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    return {"proposal_id": proposal_id, "status": state.queue.get_status(proposal_id).value}
+    return {
+        "proposal_id": proposal_id,
+        "status": state.queue.get_status(proposal_id).value,
+    }
 
 
 @app.post("/v1/webhooks/ledger")
 async def ledger_webhook(
     request: Request,
-    x_webhook_signature: Optional[str] = Header(None, alias="X-Webhook-Signature"),
+    x_webhook_signature: str | None = Header(None, alias="X-Webhook-Signature"),
 ) -> dict[str, str]:
     state = get_runtime_state()
     env_webhook_secret = os.getenv("LEDGER_WEBHOOK_SECRET")
     webhook_secret = (
         state.webhook_secret
         if state._webhook_secret_explicit
-        else (env_webhook_secret if env_webhook_secret is not None else state.webhook_secret)
+        else (
+            env_webhook_secret
+            if env_webhook_secret is not None
+            else state.webhook_secret
+        )
     )
     raw = await request.body()
     expected = hmac.new(webhook_secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
-    if not x_webhook_signature or not hmac.compare_digest(expected, x_webhook_signature):
+    if not x_webhook_signature or not hmac.compare_digest(
+        expected, x_webhook_signature
+    ):
         raise HTTPException(status_code=401, detail="Invalid webhook signature")
     ts_hdr = request.headers.get("X-Webhook-Timestamp")
     if ts_hdr is not None:
         try:
             ts = float(ts_hdr)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail="Invalid webhook timestamp") from exc
+            raise HTTPException(
+                status_code=400, detail="Invalid webhook timestamp"
+            ) from exc
         if abs(time.time() - ts) > state.max_webhook_skew_seconds:
-            raise HTTPException(status_code=401, detail="Webhook timestamp outside replay window")
+            raise HTTPException(
+                status_code=401, detail="Webhook timestamp outside replay window"
+            )
     try:
         payload = json.loads(raw.decode("utf-8"))
     except Exception as exc:
-        raise HTTPException(status_code=400, detail="Malformed JSON webhook payload") from exc
+        raise HTTPException(
+            status_code=400, detail="Malformed JSON webhook payload"
+        ) from exc
     if not isinstance(payload, dict):
-        raise HTTPException(status_code=400, detail="Webhook payload must be a JSON object")
+        raise HTTPException(
+            status_code=400, detail="Webhook payload must be a JSON object"
+        )
     raw_entry = payload.get("entry", {})
     if not isinstance(raw_entry, dict):
-        raise HTTPException(status_code=400, detail="Webhook entry must be a JSON object")
+        raise HTTPException(
+            status_code=400, detail="Webhook entry must be a JSON object"
+        )
     entry = raw_entry
     event_id = (
         request.headers.get("X-Webhook-Event-Id")
@@ -515,7 +581,9 @@ async def ledger_webhook(
     delivery_key = (
         request.headers.get("Idempotency-Key")
         or str(entry.get("idempotency_key") or "")
-        or hashlib.sha256(f"{event_id}:{raw.decode('utf-8', errors='replace')}".encode("utf-8")).hexdigest()
+        or hashlib.sha256(
+            f"{event_id}:{raw.decode('utf-8', errors='replace')}".encode()
+        ).hexdigest()
     )
     now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     with state.audit_store.atomic_write() as conn:
@@ -548,13 +616,15 @@ class ClosePeriodRequest(BaseModel):
 def close_period(
     fund_id: str,
     period: str,
-    req: Optional[ClosePeriodRequest] = None,
+    req: ClosePeriodRequest | None = None,
     claims: dict[str, Any] = Depends(require_jwt),
 ) -> dict[str, str]:
     state = get_runtime_state()
     role = str(claims.get("role", "")).upper()
     if role not in {"CONTROLLER", "ADMIN"}:
-        raise HTTPException(status_code=403, detail="Only CONTROLLER or ADMIN may close a period")
+        raise HTTPException(
+            status_code=403, detail="Only CONTROLLER or ADMIN may close a period"
+        )
     _assert_scope(claims, fund_id)
     actor = str(claims["sub"])
     reason = (req.reason if req and req.reason else "Controller period close").strip()
@@ -574,16 +644,28 @@ def close_period(
         actor_id=actor,
         payload={"period": period, "reason": reason},
     )
-    return {"fund_id": fund_id, "period": period, "status": "CLOSED", "closed_by": actor}
+    return {
+        "fund_id": fund_id,
+        "period": period,
+        "status": "CLOSED",
+        "closed_by": actor,
+    }
+
 
 @app.get("/v1/audit/{proposal_id}")
-def get_audit_trail(proposal_id: str, claims: dict[str, Any] = Depends(require_jwt)) -> list[dict]:
+def get_audit_trail(
+    proposal_id: str, claims: dict[str, Any] = Depends(require_jwt)
+) -> list[dict]:
     _assert_role(claims, "ANALYST", "CONTROLLER", "AUDITOR", "ADMIN")
     state = get_runtime_state()
     events = (
         state.audit_store.list_events_for_proposal(proposal_id)
         if hasattr(state.audit_store, "list_events_for_proposal")
-        else [e for e in state.audit_store.list_events() if e.get("proposal_id") == proposal_id]
+        else [
+            e
+            for e in state.audit_store.list_events()
+            if e.get("proposal_id") == proposal_id
+        ]
     )
     if not events:
         role = str(claims.get("role", "")).upper()
@@ -606,7 +688,10 @@ def get_audit_trail(proposal_id: str, claims: dict[str, Any] = Depends(require_j
                     if claims.get("fund_id"):
                         allowed_funds.add(claims["fund_id"])
                     if not allowed_funds:
-                        raise HTTPException(status_code=403, detail="Token lacks fund scope for audit lookup")
+                        raise HTTPException(
+                            status_code=403,
+                            detail="Token lacks fund scope for audit lookup",
+                        )
         return []
     for ev in events:
         if ev.get("fund_id"):

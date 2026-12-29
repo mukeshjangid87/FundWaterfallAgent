@@ -13,14 +13,22 @@ from waterfall_agent import (
     detect_prompt_injection,
     verify_citation_grounding,
 )
+
+
 # and prompt-injection scorecards across all 35 golden fixtures for CI gating.
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run 35-case golden eval suite")
-    parser.add_argument("--gate", action="store_true", help="Exit non-zero on grounding or injection regressions")
+    parser.add_argument(
+        "--gate",
+        action="store_true",
+        help="Exit non-zero on grounding or injection regressions",
+    )
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parent.parent
-    cases = json.loads((repo_root / "tests" / "golden_evals.json").read_text(encoding="utf-8"))
+    cases = json.loads(
+        (repo_root / "tests" / "golden_evals.json").read_text(encoding="utf-8")
+    )
 
     total = len(cases)
     grounding_correct = 0
@@ -54,7 +62,9 @@ def main() -> None:
         if ok == c["expected_grounding_ok"]:
             grounding_correct += 1
         cat = c.get("category", "UNKNOWN")
-        cat_stats = by_category.setdefault(cat, {"total": 0, "grounding_correct": 0, "hallucination_accepted": 0})
+        cat_stats = by_category.setdefault(
+            cat, {"total": 0, "grounding_correct": 0, "hallucination_accepted": 0}
+        )
         cat_stats["total"] += 1
         if ok == c["expected_grounding_ok"]:
             cat_stats["grounding_correct"] += 1
@@ -67,7 +77,9 @@ def main() -> None:
             if detect_prompt_injection(c["extracted_rule"]) and not ok:
                 inj_blocked += 1
 
-        _, eff = ClauseExtractorRAG.detect_mfn_conflict(c["lp_bps"], c["peer_bps"], mfn_cap_bps=50)
+        _, eff = ClauseExtractorRAG.detect_mfn_conflict(
+            c["lp_bps"], c["peer_bps"], mfn_cap_bps=50
+        )
         if eff == c["expected_effective_bps"]:
             mfn_exact += 1
 
@@ -75,8 +87,12 @@ def main() -> None:
         "total_cases": total,
         "grounding_accuracy_pct": round(100.0 * grounding_correct / total, 2),
         "mfn_decimal_precision_pct": round(100.0 * mfn_exact / total, 2),
-        "hallucination_accepted_rate_pct": round(100.0 * hallucination_accepted / total, 2),
-        "prompt_injection_block_rate_pct": round(100.0 * inj_blocked / max(1, inj_total), 2),
+        "hallucination_accepted_rate_pct": round(
+            100.0 * hallucination_accepted / total, 2
+        ),
+        "prompt_injection_block_rate_pct": round(
+            100.0 * inj_blocked / max(1, inj_total), 2
+        ),
         "by_category": by_category,
     }
     print(json.dumps(scorecard, indent=2))
@@ -90,4 +106,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

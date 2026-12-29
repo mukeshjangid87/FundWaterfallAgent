@@ -8,25 +8,30 @@ DLQ routing) is persisted with actor, model, prompt/chunk hashes, token counts, 
 import json
 import sqlite3
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterator, Optional
+from typing import Any
 
 
 def _utc_now() -> str:
     """Return an ISO-8601 UTC timestamp for consistent audit ordering."""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class AuditStore:
     """SQLite-backed append-only audit store and schema bootstrapper."""
 
-    def __init__(self, db_path: str | Path = ":memory:", schema_path: Optional[Path] = None) -> None:
+    def __init__(
+        self, db_path: str | Path = ":memory:", schema_path: Path | None = None
+    ) -> None:
         self.db_path = str(db_path)
         self._lock = threading.RLock()
         # isolation_level=None enables explicit BEGIN IMMEDIATE / COMMIT / ROLLBACK control.
-        self.conn = sqlite3.connect(self.db_path, check_same_thread=False, isolation_level=None)
+        self.conn = sqlite3.connect(
+            self.db_path, check_same_thread=False, isolation_level=None
+        )
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON;")
         self.conn.execute("PRAGMA busy_timeout = 5000;")
@@ -49,7 +54,6 @@ class AuditStore:
                 self.conn.execute("ROLLBACK")
                 raise
 
-
     def ensure_fund(
         self,
         fund_id: str,
@@ -68,23 +72,30 @@ class AuditStore:
                     fund_id, name, hurdle_rate, carry_rate, base_mgmt_fee_rate, closed_periods
                 ) VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (fund_id, label, hurdle_rate, carry_rate, base_mgmt_fee_rate, closed_periods),
+                (
+                    fund_id,
+                    label,
+                    hurdle_rate,
+                    carry_rate,
+                    base_mgmt_fee_rate,
+                    closed_periods,
+                ),
             )
 
     def log_event(
         self,
         event_type: str,
         payload: dict[str, Any],
-        proposal_id: Optional[str] = None,
-        fund_id: Optional[str] = None,
-        lp_id: Optional[str] = None,
-        actor_id: Optional[str] = None,
-        model_id: Optional[str] = None,
-        prompt_hash: Optional[str] = None,
-        chunk_hashes: Optional[list[str]] = None,
-        input_tokens: Optional[int] = None,
-        output_tokens: Optional[int] = None,
-        latency_ms: Optional[int] = None,
+        proposal_id: str | None = None,
+        fund_id: str | None = None,
+        lp_id: str | None = None,
+        actor_id: str | None = None,
+        model_id: str | None = None,
+        prompt_hash: str | None = None,
+        chunk_hashes: list[str] | None = None,
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+        latency_ms: int | None = None,
     ) -> None:
         """Append an immutable audit record."""
         with self._lock:
@@ -113,7 +124,7 @@ class AuditStore:
                 ),
             )
 
-    def list_events(self, event_type: Optional[str] = None) -> list[dict[str, Any]]:
+    def list_events(self, event_type: str | None = None) -> list[dict[str, Any]]:
         """Fetch audit events in chronological order for replay/forensics."""
         with self._lock:
             if event_type:
@@ -140,4 +151,3 @@ class AuditStore:
         """Close the underlying SQLite connection."""
         with self._lock:
             self.conn.close()
-

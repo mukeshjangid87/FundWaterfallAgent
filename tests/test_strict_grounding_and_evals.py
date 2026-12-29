@@ -1,12 +1,15 @@
 """Tests closing the grounding bypasses, eval circularity, and --mode llm handling."""
 
-from decimal import Decimal
 import subprocess
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 from waterfall_agent.models import ClauseCitation, DocumentChunk
-from waterfall_agent.strict_grounding import compute_extraction_metrics, verify_citation_strict
+from waterfall_agent.strict_grounding import (
+    compute_extraction_metrics,
+    verify_citation_strict,
+)
 
 
 def test_rejects_bps_mismatch_and_section_number_collision() -> None:
@@ -64,4 +67,6 @@ def test_metrics_and_eval_script_honors_mode_llm_flag() -> None:
             check=False,
         )
         assert proc.returncode != 0
-        assert "offline mode" in proc.stderr.lower() or "live-eval" in proc.stderr.lower()
+        assert (
+            "offline mode" in proc.stderr.lower() or "live-eval" in proc.stderr.lower()
+        )

@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from typing import Iterable, Optional
 
 from waterfall_agent.models import ClauseCitation, DocumentChunk
 from waterfall_agent.rag import detect_prompt_injection
@@ -15,14 +14,14 @@ from waterfall_agent.rag import detect_prompt_injection
 def _pct_to_bps_set(text: str) -> set[Decimal]:
     out: set[Decimal] = set()
     for m in re.finditer(r"(?<!\d)(\d+(?:\.\d+)?)\s*%", text or ""):
-        out.add(Decimal(m.group(1)) * Decimal("100"))
+        out.add(Decimal(m.group(1)) * Decimal(100))
     return out
 
 
 def _pct_to_bps_values(text: str) -> list[Decimal]:
     out: list[Decimal] = []
     for m in re.finditer(r"(?<!\d)(\d+(?:\.\d+)?)\s*%", text or ""):
-        out.append(Decimal(m.group(1)) * Decimal("100"))
+        out.append(Decimal(m.group(1)) * Decimal(100))
     return out
 
 
@@ -37,9 +36,13 @@ class EvalReport:
     false_negatives: list[str]
 
 
-_BPS_RE = re.compile(r"(?<!\d)(\d+(?:\.\d+)?)\s*(?:bps|basis\s+points?)\b", re.IGNORECASE)
+_BPS_RE = re.compile(
+    r"(?<!\d)(\d+(?:\.\d+)?)\s*(?:bps|basis\s+points?)\b", re.IGNORECASE
+)
 _PCT_RE = re.compile(r"(?<!\d)(\d+(?:\.\d+)?)\s*(?:%|percent)\b", re.IGNORECASE)
-_SECTION_RE = re.compile(r"\b(?:section|sec\.?|article|art\.?|clause)\s+\d+(?:\.\d+)*\b", re.IGNORECASE)
+_SECTION_RE = re.compile(
+    r"\b(?:section|sec\.?|article|art\.?|clause)\s+\d+(?:\.\d+)*\b", re.IGNORECASE
+)
 
 
 def _strip_section_refs(text: str) -> str:
@@ -77,7 +80,7 @@ _FEE_PCT_BPS_RE = re.compile(
 def _fee_pct_to_bps_set(text: str) -> set[Decimal]:
     out: set[Decimal] = set()
     for m in _FEE_PCT_BPS_RE.finditer(text or ""):
-        out.add(Decimal(m.group(1)) * Decimal("100"))
+        out.add(Decimal(m.group(1)) * Decimal(100))
     return out
 
 
@@ -133,7 +136,10 @@ def verify_citation_strict(
     rule_pct = extract_pct_values(citation.extracted_rule)
     source_pct = extract_pct_values(source_text)
     if rule_pct and not rule_pct.issubset(source_pct):
-        return False, f"PCT_MISMATCH:rule={sorted(rule_pct)}:source={sorted(source_pct)}"
+        return (
+            False,
+            f"PCT_MISMATCH:rule={sorted(rule_pct)}:source={sorted(source_pct)}",
+        )
 
     if citation.fee_discount_bps is not None:
         expected_bps = Decimal(citation.fee_discount_bps)
@@ -146,16 +152,20 @@ def verify_citation_strict(
 def compute_extraction_metrics(
     expected_ids: set[str],
     predicted_ids: set[str],
-    verified_ids: Optional[set[str]] = None,
+    verified_ids: set[str] | None = None,
 ) -> EvalReport:
-    active_preds = predicted_ids if verified_ids is None else (predicted_ids & verified_ids)
+    active_preds = (
+        predicted_ids if verified_ids is None else (predicted_ids & verified_ids)
+    )
     tp = sorted(expected_ids & active_preds)
     fp = sorted(active_preds - expected_ids)
     fn = sorted(expected_ids - active_preds)
 
     precision = len(tp) / len(active_preds) if active_preds else 0.0
     recall = len(tp) / len(expected_ids) if expected_ids else 1.0
-    f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
+    f1 = (
+        (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
+    )
     return EvalReport(
         total_cases=len(expected_ids),
         matched_cases=len(tp),

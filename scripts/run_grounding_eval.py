@@ -8,11 +8,16 @@ from decimal import Decimal
 from pathlib import Path
 
 from waterfall_agent.models import ClauseCitation, DocumentChunk
-from waterfall_agent.strict_grounding import compute_extraction_metrics, verify_citation_strict
+from waterfall_agent.strict_grounding import (
+    compute_extraction_metrics,
+    verify_citation_strict,
+)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Evaluate citation grounding precision/recall")
+    parser = argparse.ArgumentParser(
+        description="Evaluate citation grounding precision/recall"
+    )
     parser.add_argument("--fixture", default="data/eval/gold_citations.json")
     parser.add_argument("--mode", choices=("offline", "llm"), default="offline")
     args = parser.parse_args()

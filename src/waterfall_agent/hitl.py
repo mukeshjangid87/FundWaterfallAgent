@@ -7,21 +7,20 @@ FDE Governance Controls:
 """
 
 import json
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 from .audit import AuditStore
 from .models import AllocationProposal, HITLStatus
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class HITLQueue:
     """SQLite-backed maker-checker queue enforcing separation of duties and valid state transitions."""
 
-    def __init__(self, audit_store: Optional[AuditStore] = None) -> None:
+    def __init__(self, audit_store: AuditStore | None = None) -> None:
         self.audit = audit_store or AuditStore(":memory:")
 
     def enqueue(self, proposal: AllocationProposal) -> None:
@@ -71,7 +70,10 @@ class HITLQueue:
                 fund_id=proposal.fund_id,
                 lp_id=proposal.lp_id,
                 actor_id=proposal.proposer_id,
-                payload={"amount": str(proposal.amount), "risk_flags": proposal.risk_flags},
+                payload={
+                    "amount": str(proposal.amount),
+                    "risk_flags": proposal.risk_flags,
+                },
             )
 
     def _get_row(self, proposal_id: str) -> dict:
@@ -125,13 +127,20 @@ class HITLQueue:
                         f"Invalid state transition: {proposal_id} is already {row['status']}."
                     )
                 if reviewer_clean == row["proposer_id"].strip():
-                    verb = "approve" if target_status == HITLStatus.APPROVED else "reject"
+                    verb = (
+                        "approve" if target_status == HITLStatus.APPROVED else "reject"
+                    )
                     raise PermissionError(
                         f"Separation of duties violation: reviewer '{reviewer_id}' cannot {verb} own proposal."
                     )
-                raise ValueError(f"Concurrent update prevented transition for {proposal_id}")
+                raise ValueError(
+                    f"Concurrent update prevented transition for {proposal_id}"
+                )
 
-        row_after = self.audit.conn.execute("SELECT fund_id, lp_id FROM hitl_queue WHERE proposal_id = ?", (proposal_id,)).fetchone()
+        row_after = self.audit.conn.execute(
+            "SELECT fund_id, lp_id FROM hitl_queue WHERE proposal_id = ?",
+            (proposal_id,),
+        ).fetchone()
         self.audit.log_event(
             event_type=event_type,
             proposal_id=proposal_id,
@@ -140,19 +149,27 @@ class HITLQueue:
             actor_id=reviewer_clean,
             payload={"reason": reason},
         )
+
     # transition and strict maker-checker SoD atomically.
-    def approve(self, proposal_id: str, reviewer_id: str, reason: str = "Verified against citation") -> None:
+    def approve(
+        self,
+        proposal_id: str,
+        reviewer_id: str,
+        reason: str = "Verified against citation",
+    ) -> None:
         """Approve a PENDING_HITL proposal atomically after enforcing SoD."""
-        self._transition(proposal_id, HITLStatus.APPROVED, reviewer_id, reason, "HITL_APPROVED")
+        self._transition(
+            proposal_id, HITLStatus.APPROVED, reviewer_id, reason, "HITL_APPROVED"
+        )
 
     def reject(self, proposal_id: str, reviewer_id: str, reason: str) -> None:
         """Reject a PENDING_HITL proposal atomically after enforcing SoD."""
-        self._transition(proposal_id, HITLStatus.REJECTED, reviewer_id, reason, "HITL_REJECTED")
+        self._transition(
+            proposal_id, HITLStatus.REJECTED, reviewer_id, reason, "HITL_REJECTED"
+        )
 
     def get_status(self, proposal_id: str) -> HITLStatus:
         return HITLStatus(self._get_row(proposal_id)["status"])
 
-    def get_reviewer(self, proposal_id: str) -> Optional[str]:
+    def get_reviewer(self, proposal_id: str) -> str | None:
         return self._get_row(proposal_id)["reviewer_id"]
-
-

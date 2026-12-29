@@ -9,7 +9,6 @@ FDE Design Note:
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import Enum
-from typing import Optional
 
 
 class MCPBadge(str, Enum):
@@ -53,20 +52,20 @@ class ClauseCitation:
 
     citation_id: str
     fund_id: str
-    lp_id: Optional[str]
+    lp_id: str | None
     doc_type: str
     doc_ref: str
     section_ref: str
     extracted_rule: str
     confidence: Decimal
-    page_num: Optional[int] = None
-    chunk_hash: Optional[str] = None
-    quote_span: Optional[str] = None
-    fee_discount_bps: Optional[int] = None
-    mfn_cap_bps: Optional[int] = None
-    hurdle_rate: Optional[Decimal] = None
-    carry_rate: Optional[Decimal] = None
-    catch_up_rate: Optional[Decimal] = None
+    page_num: int | None = None
+    chunk_hash: str | None = None
+    quote_span: str | None = None
+    fee_discount_bps: int | None = None
+    mfn_cap_bps: int | None = None
+    hurdle_rate: Decimal | None = None
+    carry_rate: Decimal | None = None
+    catch_up_rate: Decimal | None = None
     closed_periods: tuple[str, ...] = ()
     grounding_verified: bool = False
     verification_notes: str = ""
@@ -90,7 +89,9 @@ class LPCommitment:
         """Exact pro-rata LP commitment share of the fund."""
         if self.total_fund_commitment <= Decimal("0.00"):
             return Decimal("1.00000000")
-        return (self.commitment_amount / self.total_fund_commitment).quantize(Decimal("0.00000001"))
+        return (self.commitment_amount / self.total_fund_commitment).quantize(
+            Decimal("0.00000001")
+        )
 
 
 @dataclass(frozen=True)
@@ -107,7 +108,7 @@ class WaterfallInput:
     catch_up_rate: Decimal = Decimal("1.00")
     accrual_fraction: Decimal = Decimal("0.25")
     closed_periods: tuple[str, ...] = ()
-    posting_period: Optional[str] = None
+    posting_period: str | None = None
 
 
 @dataclass(frozen=True)
@@ -144,14 +145,14 @@ class AllocationProposal:
     amount: Decimal
     citation_id: str
     proposer_id: str = "AGENT-WF-01"
-    reviewer_id: Optional[str] = None
+    reviewer_id: str | None = None
     risk_flags: list[str] = field(default_factory=list)
     status: HITLStatus = HITLStatus.PENDING_HITL
-    decision_reason: Optional[str] = None
-    reverses_key: Optional[str] = None
-    reversal_reason: Optional[str] = None
-    breakdown: Optional[WaterfallBreakdown] = None
-    override_provenance: Optional[str] = None
+    decision_reason: str | None = None
+    reverses_key: str | None = None
+    reversal_reason: str | None = None
+    breakdown: WaterfallBreakdown | None = None
+    override_provenance: str | None = None
 
     @property
     def idempotency_key(self) -> str:

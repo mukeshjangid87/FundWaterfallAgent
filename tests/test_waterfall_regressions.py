@@ -1,35 +1,27 @@
 """Regression tests for exact GP carry, catch-up tiers, and restored core invariants."""
 
 from decimal import Decimal
+
 import pytest
 
 from waterfall_agent import (
     AccessPrincipal,
     AuditStore,
-    ClauseCitation,
-    DocumentChunk,
     EntryKind,
     HITLQueue,
     HITLStatus,
-    LPCommitment,
     LedgerWriter,
+    LPCommitment,
     MCPBadge,
     MCPTool,
-    MissingOverrideProvenanceError,
     PermanentAdapterError,
     StreamRecoveryBuffer,
     TransientAdapterError,
-    UngroundedCitationError,
     VersionedLRUCache,
     WaterfallEngine,
     WaterfallInput,
     authorize_document_access,
-    compute_and_stage_proposal,
-    detect_prompt_injection,
-    filter_authorized_docs,
-    verify_citation_grounding,
 )
-from waterfall_agent.rag import ClauseExtractorRAG
 
 
 def test_gp_carry_not_double_counted_full_catchup() -> None:
@@ -97,8 +89,18 @@ def test_separation_of_duties_and_state_transition() -> None:
     audit = AuditStore(":memory:")
     queue = HITLQueue(audit)
     engine = WaterfallEngine()
-    lp = LPCommitment("FUND-PE-IV", "LP-001", Decimal("1000000.00"), Decimal("1000000.00"))
-    inp = WaterfallInput("FUND-PE-IV", "2026-Q3", Decimal("100000.00"), Decimal("0.00"), Decimal("0.08"), Decimal("0.20"), Decimal("0.015"))
+    lp = LPCommitment(
+        "FUND-PE-IV", "LP-001", Decimal("1000000.00"), Decimal("1000000.00")
+    )
+    inp = WaterfallInput(
+        "FUND-PE-IV",
+        "2026-Q3",
+        Decimal("100000.00"),
+        Decimal("0.00"),
+        Decimal("0.08"),
+        Decimal("0.20"),
+        Decimal("0.015"),
+    )
     prop = engine.compute_lp_allocation(lp, inp, "C1", "P-SOD-1", proposer_id="USER-1")
     queue.enqueue(prop)
     with pytest.raises(PermissionError):
@@ -113,32 +115,51 @@ def test_idempotency_retry_dlq_and_reversal() -> None:
     audit = AuditStore(":memory:")
     ledger = LedgerWriter(audit)
     engine = WaterfallEngine()
-    lp = LPCommitment("FUND-PE-IV", "LP-001", Decimal("1000000.00"), Decimal("1000000.00"))
-    inp = WaterfallInput("FUND-PE-IV", "2026-Q3", Decimal("100000.00"), Decimal("0.00"), Decimal("0.08"), Decimal("0.20"), Decimal("0.015"))
+    lp = LPCommitment(
+        "FUND-PE-IV", "LP-001", Decimal("1000000.00"), Decimal("1000000.00")
+    )
+    inp = WaterfallInput(
+        "FUND-PE-IV",
+        "2026-Q3",
+        Decimal("100000.00"),
+        Decimal("0.00"),
+        Decimal("0.08"),
+        Decimal("0.20"),
+        Decimal("0.015"),
+    )
     prop = engine.compute_lp_allocation(lp, inp, "C1", "P-LEDGER-1")
     prop.reviewer_id = "CTRL-1"
 
     attempts = {"n": 0}
+
     def flaky_hook(_p):
         attempts["n"] += 1
         if attempts["n"] < 2:
             raise TransientAdapterError("502")
 
-    first = ledger.post_entry(prop, adapter_hook=flaky_hook, max_retries=3, base_backoff_sec=0.001)
+    first = ledger.post_entry(
+        prop, adapter_hook=flaky_hook, max_retries=3, base_backoff_sec=0.001
+    )
     second = ledger.post_entry(prop)
     assert first["idempotency_key"] == second["idempotency_key"]
     assert ledger.count() == 1
 
-    rev = ledger.reverse_entry(first["idempotency_key"], reviewer_id="CTRL-2", reason="Correction")
+    rev = ledger.reverse_entry(
+        first["idempotency_key"], reviewer_id="CTRL-2", reason="Correction"
+    )
     assert rev["entry_kind"] == EntryKind.REVERSAL.value
     assert Decimal(rev["amount"]) == -Decimal(first["amount"])
     with pytest.raises(ValueError):
-        ledger.reverse_entry(first["idempotency_key"], reviewer_id="CTRL-2", reason="Dup")
+        ledger.reverse_entry(
+            first["idempotency_key"], reviewer_id="CTRL-2", reason="Dup"
+        )
 
     prop_bad = engine.compute_lp_allocation(lp, inp, "C1", "P-LEDGER-BAD")
     prop_bad.period = "2026-Q4"
+
     def perm_fail(_p):
         raise PermanentAdapterError("400")
+
     with pytest.raises(PermanentAdapterError):
         ledger.post_entry(prop_bad, adapter_hook=perm_fail, max_retries=1)
     assert ledger.dlq_count() == 1
@@ -168,20 +189,35 @@ def test_acl_cache_streaming_and_red_mcp_gate() -> None:
     assert buf.ingest_frame(2, "world", is_final=True) is True
     assert buf.assemble() == "hello world"
 
+
 def test_hitl_reenqueue_terminal_state_protected() -> None:
     audit = AuditStore(":memory:")
     queue = HITLQueue(audit)
     engine = WaterfallEngine()
-    lp = LPCommitment("FUND-PE-IV", "LP-001", Decimal("1000000.00"), Decimal("1000000.00"))
-    inp = WaterfallInput("FUND-PE-IV", "2026-Q3", Decimal("100000.00"), Decimal("0.00"), Decimal("0.08"), Decimal("0.20"), Decimal("0.015"))
-    prop = engine.compute_lp_allocation(lp, inp, "C1", "P-TERM-1", proposer_id="MAKER-1")
+    lp = LPCommitment(
+        "FUND-PE-IV", "LP-001", Decimal("1000000.00"), Decimal("1000000.00")
+    )
+    inp = WaterfallInput(
+        "FUND-PE-IV",
+        "2026-Q3",
+        Decimal("100000.00"),
+        Decimal("0.00"),
+        Decimal("0.08"),
+        Decimal("0.20"),
+        Decimal("0.015"),
+    )
+    prop = engine.compute_lp_allocation(
+        lp, inp, "C1", "P-TERM-1", proposer_id="MAKER-1"
+    )
     queue.enqueue(prop)
     queue.approve("P-TERM-1", reviewer_id="CHECKER-1")
     queue.enqueue(prop)
     assert queue.get_status("P-TERM-1") == HITLStatus.APPROVED
     assert prop.status == HITLStatus.APPROVED
 
-    prop_rej = engine.compute_lp_allocation(lp, inp, "C1", "P-TERM-2", proposer_id="MAKER-1")
+    prop_rej = engine.compute_lp_allocation(
+        lp, inp, "C1", "P-TERM-2", proposer_id="MAKER-1"
+    )
     queue.enqueue(prop_rej)
     queue.reject("P-TERM-2", reviewer_id="CHECKER-1", reason="Mismatch")
     queue.enqueue(prop_rej)
@@ -194,8 +230,7 @@ def test_versioned_lru_cache_eviction_and_recency() -> None:
     cache.put("k1", 1)
     cache.put("k2", 2)
     assert cache.get("k1") == 1  # refreshes k1; k2 becomes LRU
-    cache.put("k3", 3)           # evicts k2
+    cache.put("k3", 3)  # evicts k2
     assert cache.get("k2") is None
     assert cache.get("k1") == 1
     assert cache.get("k3") == 3
-

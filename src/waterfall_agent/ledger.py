@@ -9,16 +9,17 @@ FDE Reliability Guarantees:
 
 import threading
 import time
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, Callable, Optional
+from typing import Any
 
 from .audit import AuditStore
 from .models import AllocationProposal, EntryKind
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class TransientAdapterError(RuntimeError):
@@ -32,7 +33,7 @@ class PermanentAdapterError(ValueError):
 class LedgerWriter:
     """SQLite-backed idempotent ledger writer with bounded retry, DLQ, and reversal semantics."""
 
-    def __init__(self, audit_store: Optional[AuditStore] = None) -> None:
+    def __init__(self, audit_store: AuditStore | None = None) -> None:
         self.audit = audit_store or AuditStore(":memory:")
         self._key_locks_guard = threading.Lock()
         self._key_locks: dict[str, threading.Lock] = {}
@@ -44,17 +45,21 @@ class LedgerWriter:
             return self._key_locks[key]
 
     def count(self) -> int:
-        row = self.audit.conn.execute("SELECT COUNT(*) AS cnt FROM ledger_entries").fetchone()
+        row = self.audit.conn.execute(
+            "SELECT COUNT(*) AS cnt FROM ledger_entries"
+        ).fetchone()
         return int(row["cnt"])
 
     def dlq_count(self) -> int:
-        row = self.audit.conn.execute("SELECT COUNT(*) AS cnt FROM dead_letter_queue").fetchone()
+        row = self.audit.conn.execute(
+            "SELECT COUNT(*) AS cnt FROM dead_letter_queue"
+        ).fetchone()
         return int(row["cnt"])
 
     def post_entry(
         self,
         proposal: AllocationProposal,
-        adapter_hook: Optional[Callable[[AllocationProposal], None]] = None,
+        adapter_hook: Callable[[AllocationProposal], None] | None = None,
         max_retries: int = 3,
         base_backoff_sec: float = 0.01,
     ) -> dict[str, Any]:
@@ -80,11 +85,15 @@ class LedgerWriter:
                     break
                 except TransientAdapterError as exc:
                     if attempts >= max_retries:
-                        self._send_to_dlq(proposal, key, "TRANSIENT_EXHAUSTED", str(exc), attempts)
+                        self._send_to_dlq(
+                            proposal, key, "TRANSIENT_EXHAUSTED", str(exc), attempts
+                        )
                         raise
                     time.sleep(base_backoff_sec * (2 ** (attempts - 1)))
                 except PermanentAdapterError as exc:
-                    self._send_to_dlq(proposal, key, "PERMANENT_SCHEMA_ERROR", str(exc), attempts)
+                    self._send_to_dlq(
+                        proposal, key, "PERMANENT_SCHEMA_ERROR", str(exc), attempts
+                    )
                     raise
 
             now = _utc_now()
@@ -127,7 +136,11 @@ class LedgerWriter:
                     fund_id=proposal.fund_id,
                     lp_id=proposal.lp_id,
                     actor_id=reviewer_id,
-                    payload={"idempotency_key": key, "amount": str(proposal.amount), "attempts": attempts},
+                    payload={
+                        "idempotency_key": key,
+                        "amount": str(proposal.amount),
+                        "attempts": attempts,
+                    },
                 )
             return result
 
@@ -136,7 +149,7 @@ class LedgerWriter:
         original_key: str,
         reviewer_id: str,
         reason: str,
-        proposer_id: Optional[str] = None,
+        proposer_id: str | None = None,
     ) -> dict[str, Any]:
         """Post an offsetting negative REVERSAL entry referencing original_key atomically."""
         rev_proposal_preview = AllocationProposal(
@@ -159,7 +172,8 @@ class LedgerWriter:
         with key_lock:
             with self.audit.atomic_write() as conn:
                 orig = conn.execute(
-                    "SELECT * FROM ledger_entries WHERE idempotency_key = ?", (original_key,)
+                    "SELECT * FROM ledger_entries WHERE idempotency_key = ?",
+                    (original_key,),
                 ).fetchone()
                 if not orig:
                     raise KeyError(f"Original ledger entry not found: {original_key}")
@@ -178,7 +192,9 @@ class LedgerWriter:
                 orig_d = dict(orig)
                 rev_amount = -Decimal(orig_d["amount"])
                 rev_proposal_id = f"REV-{orig_d['proposal_id']}"
-                rev_proposer_id = proposer_id or f"REVERSAL_AGENT:{orig_d['proposal_id']}"
+                rev_proposer_id = (
+                    proposer_id or f"REVERSAL_AGENT:{orig_d['proposal_id']}"
+                )
 
                 cur = conn.execute(
                     """
@@ -248,7 +264,9 @@ class LedgerWriter:
             proposal_id=proposal.proposal_id,
             fund_id=proposal.fund_id,
             lp_id=proposal.lp_id,
-            payload={"error_type": error_type, "message": message, "attempts": attempts},
+            payload={
+                "error_type": error_type,
+                "message": message,
+                "attempts": attempts,
+            },
         )
-
-

@@ -11,8 +11,8 @@ import hmac
 import json
 import logging
 import os
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Response, status
@@ -34,11 +34,13 @@ class LedgerEntryRequest(BaseModel):
     amount: str
     citation_id: str
     reviewer_id: str
-    webhook_url: Optional[str] = None
+    webhook_url: str | None = None
 
 
 def _sign(body_bytes: bytes) -> str:
-    return hmac.new(WEBHOOK_SECRET.encode("utf-8"), body_bytes, hashlib.sha256).hexdigest()
+    return hmac.new(
+        WEBHOOK_SECRET.encode("utf-8"), body_bytes, hashlib.sha256
+    ).hexdigest()
 
 
 @app.get("/healthz")
@@ -53,11 +55,13 @@ async def create_ledger_entry(
     payload: LedgerEntryRequest,
     response: Response,
     idempotency_key: str = Header(..., alias="Idempotency-Key"),
-    x_simulate_failure: Optional[str] = Header(None, alias="X-Simulate-Failure"),
+    x_simulate_failure: str | None = Header(None, alias="X-Simulate-Failure"),
 ) -> dict[str, Any]:
     # Fault injection hooks for testing retries and DLQ routing.
     if x_simulate_failure == "502":
-        raise HTTPException(status_code=502, detail="Simulated downstream 502 Bad Gateway")
+        raise HTTPException(
+            status_code=502, detail="Simulated downstream 502 Bad Gateway"
+        )
     if x_simulate_failure == "400":
         raise HTTPException(status_code=400, detail="Simulated schema validation error")
 
@@ -69,7 +73,7 @@ async def create_ledger_entry(
     record = {
         "idempotency_key": idempotency_key,
         **payload.model_dump(exclude={"webhook_url"}),
-        "posted_at": datetime.now(timezone.utc).isoformat(),
+        "posted_at": datetime.now(UTC).isoformat(),
         "replayed": False,
     }
     _ENTRIES[idempotency_key] = record
@@ -78,7 +82,9 @@ async def create_ledger_entry(
     # Best-effort signed webhook callback; never rolls back a committed ledger write.
     if payload.webhook_url:
         try:
-            raw = json.dumps({"event": "LEDGER_COMMITTED", "entry": record}).encode("utf-8")
+            raw = json.dumps({"event": "LEDGER_COMMITTED", "entry": record}).encode(
+                "utf-8"
+            )
             async with httpx.AsyncClient(timeout=3.0) as client:
                 await client.post(
                     payload.webhook_url,
@@ -88,7 +94,7 @@ async def create_ledger_entry(
                         "X-Webhook-Signature": _sign(raw),
                     },
                 )
-        except Exception as exc:
+        except (OSError, RuntimeError, ValueError) as exc:
             logger.warning("Webhook delivery failed for %s: %s", idempotency_key, exc)
 
     return record
@@ -97,4 +103,3 @@ async def create_ledger_entry(
 @app.get("/v1/ledger/entries")
 def list_entries() -> list[dict[str, Any]]:
     return list(_ENTRIES.values())
-

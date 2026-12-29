@@ -1,6 +1,7 @@
 """Scoped pytest checks for waterfall contracts, reconciliation, and fail-closed grounding."""
 
 from decimal import Decimal
+
 import pytest
 
 from waterfall_agent import (
@@ -52,8 +53,12 @@ def test_waterfall_breakdown_and_10m_vs_100m_reconciliation() -> None:
         mfn_cap_bps=50,
     )
 
-    prop_10m = engine.compute_lp_allocation(lp_10m, inp, "CIT-MFN-001", "P-10M", effective_discount_bps=120)
-    prop_100m = engine.compute_lp_allocation(lp_100m, inp, "CIT-MFN-001", "P-100M", effective_discount_bps=120)
+    prop_10m = engine.compute_lp_allocation(
+        lp_10m, inp, "CIT-MFN-001", "P-10M", effective_discount_bps=120
+    )
+    prop_100m = engine.compute_lp_allocation(
+        lp_100m, inp, "CIT-MFN-001", "P-100M", effective_discount_bps=120
+    )
 
     assert prop_10m.breakdown is not None
     assert prop_10m.breakdown.pro_rata_share == Decimal("0.10000000")
@@ -149,7 +154,13 @@ def test_fail_closed_staging_and_provenance_override() -> None:
         grounding_verified=True,
         verification_notes="VERIFIED",
     )
-    lp = LPCommitment("FUND-PE-IV", "LP-001", Decimal("10000000.00"), fee_discount_bps=25, has_mfn=True)
+    lp = LPCommitment(
+        "FUND-PE-IV",
+        "LP-001",
+        Decimal("10000000.00"),
+        fee_discount_bps=25,
+        has_mfn=True,
+    )
     inp = WaterfallInput(
         fund_id="FUND-PE-IV",
         period="2026-Q3",
@@ -248,7 +259,13 @@ def test_compute_and_stage_proposal_happy_path_verified_citations() -> None:
         grounding_verified=True,
         verification_notes="VERIFIED",
     )
-    lp = LPCommitment("FUND-PE-IV", "LP-001", Decimal("10000000.00"), fee_discount_bps=25, has_mfn=True)
+    lp = LPCommitment(
+        "FUND-PE-IV",
+        "LP-001",
+        Decimal("10000000.00"),
+        fee_discount_bps=25,
+        has_mfn=True,
+    )
     inp = WaterfallInput(
         fund_id="FUND-PE-IV",
         period="2026-Q3",

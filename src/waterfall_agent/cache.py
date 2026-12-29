@@ -2,7 +2,7 @@
 
 from collections import OrderedDict
 from threading import RLock
-from typing import Generic, Optional, TypeVar
+from typing import Generic, TypeVar
 
 K = TypeVar("K")
 V = TypeVar("V")
@@ -18,8 +18,9 @@ class VersionedLRUCache(Generic[K, V]):
         self._data: OrderedDict[tuple[str, K], V] = OrderedDict()
         self.hits = 0
         self.misses = 0
+
     # concurrent readers cannot observe stale entries across re-indexing.
-    def get(self, key: K) -> Optional[V]:
+    def get(self, key: K) -> V | None:
         with self._lock:
             composite = (self.corpus_version, key)
             if composite not in self._data:
@@ -39,10 +40,10 @@ class VersionedLRUCache(Generic[K, V]):
             if len(self._data) >= self.max_size:
                 self._data.popitem(last=False)
             self._data[composite] = value
+
     # invalidation races when new LPA/Side Letter revisions land.
     def invalidate_all(self, new_version: str) -> None:
         """Bump corpus version and clear prior entries atomically."""
         with self._lock:
             self.corpus_version = new_version
             self._data.clear()
-

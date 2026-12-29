@@ -4,7 +4,6 @@ import hashlib
 import re
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Optional
 
 from pypdf import PdfReader
 
@@ -48,7 +47,7 @@ def detect_prompt_injection(text: str) -> list[str]:
     return hits
 
 
-def _normalize_unit(unit_raw: Optional[str]) -> str:
+def _normalize_unit(unit_raw: str | None) -> str:
     if not unit_raw:
         return "RAW"
     u = unit_raw.strip().lower()
@@ -82,7 +81,9 @@ def verify_citation_grounding(
     if detect_prompt_injection(citation.extracted_rule) or (
         citation.quote_span and detect_prompt_injection(citation.quote_span)
     ):
-        hits = detect_prompt_injection(citation.extracted_rule) or detect_prompt_injection(citation.quote_span or "")
+        hits = detect_prompt_injection(
+            citation.extracted_rule
+        ) or detect_prompt_injection(citation.quote_span or "")
         return False, f"PROMPT_INJECTION_DETECTED:{hits[0]}"
 
     # Step 2: Confirm doc_ref exists in retrieved chunks.
@@ -101,9 +102,14 @@ def verify_citation_grounding(
 
     # Step 4: If chunk_hash is provided, require an exact match on the candidate chunk(s).
     if citation.chunk_hash:
-        hash_matched = [c for c in candidate_chunks if c.chunk_hash == citation.chunk_hash]
+        hash_matched = [
+            c for c in candidate_chunks if c.chunk_hash == citation.chunk_hash
+        ]
         if not hash_matched:
-            return False, f"CHUNK_HASH_MISMATCH:{citation.doc_ref}:p{citation.page_num}:{citation.chunk_hash}"
+            return (
+                False,
+                f"CHUNK_HASH_MISMATCH:{citation.doc_ref}:p{citation.page_num}:{citation.chunk_hash}",
+            )
         candidate_chunks = hash_matched
 
     # Step 5: If quote_span is provided, require exact or whitespace-normalized containment in matched chunk(s).
@@ -111,7 +117,9 @@ def verify_citation_grounding(
         span = citation.quote_span.strip()
         norm_span = re.sub(r"\s+", " ", span)
         exact_match = any(span in c.text for c in candidate_chunks)
-        norm_match = any(norm_span in re.sub(r"\s+", " ", c.text) for c in candidate_chunks)
+        norm_match = any(
+            norm_span in re.sub(r"\s+", " ", c.text) for c in candidate_chunks
+        )
         if not (exact_match or norm_match):
             return False, f"QUOTE_SPAN_MISMATCH:{citation.doc_ref}:p{citation.page_num}"
 
@@ -123,7 +131,9 @@ def verify_citation_grounding(
     missing: list[str] = []
     for val, unit in rule_tokens:
         if unit != "RAW":
-            matched = any(s_val == val and s_unit == unit for s_val, s_unit in source_tokens)
+            matched = any(
+                s_val == val and s_unit == unit for s_val, s_unit in source_tokens
+            )
             if not matched:
                 missing.append(f"{val}{unit}")
         else:
@@ -217,11 +227,11 @@ class ClauseExtractorRAG:
         scored.sort(key=lambda pair: (-pair[0], pair[1].doc_ref, pair[1].page_num))
         return [c for _, c in scored[:top_k]]
 
-    def extract_citation_offline(self, chunk: DocumentChunk) -> Optional[ClauseCitation]:
+    def extract_citation_offline(self, chunk: DocumentChunk) -> ClauseCitation | None:
         if "CITATION_ID:" not in chunk.text:
             return None
 
-        def _grab(label: str) -> Optional[str]:
+        def _grab(label: str) -> str | None:
             m = re.search(rf"{label}:\s*(.+)", chunk.text)
             return m.group(1).strip() if m else None
 

@@ -1,26 +1,35 @@
 from __future__ import annotations
 
+import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
-CI_PATH = Path(".github/workflows/ci.yml")
-
-REPLACEMENTS = {
-    "actions/checkout@v4": "actions/checkout@v5",
-    "actions/setup-python@v5": "actions/setup-python@v6",
-}
+ROOT = Path(__file__).resolve().parent
+TARGET = ROOT / "tests/test_access_control.py"
 
 
 def main() -> None:
-    content = CI_PATH.read_text(encoding="utf-8")
-    updated = content
-    for old, new in REPLACEMENTS.items():
-        if old in updated:
-            updated = updated.replace(old, new)
-    if updated == content:
-        print("[SKIP] No action version updates needed.")
-        return
-    CI_PATH.write_text(updated, encoding="utf-8")
-    print("[OK] Updated GitHub Actions versions in .github/workflows/ci.yml")
+    content = TARGET.read_text(encoding="utf-8")
+
+    old_block = "with pytest.raises((RuntimeError, OSError, ValueError)):"
+    new_block = "with pytest.raises(sqlite3.OperationalError):"
+
+    if old_block in content:
+        if "import sqlite3" not in content:
+            content = "import sqlite3\n" + content
+        content = content.replace(old_block, new_block, 1)
+        TARGET.write_text(content, encoding="utf-8")
+        print("[OK] Updated test_closed_periods_db_error_propagates to expect sqlite3.OperationalError")
+    else:
+        print("[SKIP] Target pytest.raises block not found; inspect test_closed_periods_db_error_propagates.")
+
+    proc = subprocess.run(
+        [sys.executable, "-m", "pytest", "-v", "tests/test_access_control.py"],
+        cwd=ROOT,
+        check=False,
+    )
+    sys.exit(proc.returncode)
 
 
 if __name__ == "__main__":

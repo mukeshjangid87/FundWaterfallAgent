@@ -5,10 +5,13 @@ import os
 import re
 import time
 from decimal import Decimal
-from typing import Optional
 
 from .audit import AuditStore
-from .engine import MissingOverrideProvenanceError, UngroundedCitationError, WaterfallEngine
+from .engine import (
+    MissingOverrideProvenanceError,
+    UngroundedCitationError,
+    WaterfallEngine,
+)
 from .hitl import HITLQueue
 from .models import (
     AllocationProposal,
@@ -32,7 +35,9 @@ def parse_and_verify_citations(raw_text: str, chunks: list) -> list[ClauseCitati
     """Parse LLM JSON output and enforce fail-closed grounding verification on every citation."""
     cleaned = _strip_code_fences(raw_text)
     if not cleaned:
-        raise RuntimeError("LLM returned an empty response when JSON array was expected.")
+        raise RuntimeError(
+            "LLM returned an empty response when JSON array was expected."
+        )
     try:
         data = json.loads(cleaned)
     except json.JSONDecodeError:
@@ -43,7 +48,9 @@ def parse_and_verify_citations(raw_text: str, chunks: list) -> list[ClauseCitati
 
     items = data.get("citations", []) if isinstance(data, dict) else data
     if not isinstance(items, list) or not items:
-        raise RuntimeError(f"Expected non-empty JSON list of citations: {cleaned[:300]!r}")
+        raise RuntimeError(
+            f"Expected non-empty JSON list of citations: {cleaned[:300]!r}"
+        )
 
     results: list[ClauseCitation] = []
     for item in items:
@@ -100,7 +107,9 @@ def run_extraction_pipeline(
 
     api_key = (os.getenv("ANTHROPIC_API_KEY") or "").strip()
     if not api_key:
-        raise RuntimeError("ANTHROPIC_API_KEY is missing. Set it or use --mode offline.")
+        raise RuntimeError(
+            "ANTHROPIC_API_KEY is missing. Set it or use --mode offline."
+        )
     from anthropic import Anthropic  # type: ignore[import-not-found]
 
     queries = [
@@ -116,7 +125,8 @@ def run_extraction_pipeline(
     chosen_chunks = list(selected.values())
 
     passages = "\n\n".join(
-        f"[DOC={c.doc_ref} PAGE={c.page_num} HASH={c.chunk_hash}]\n{c.text}" for c in chosen_chunks
+        f"[DOC={c.doc_ref} PAGE={c.page_num} HASH={c.chunk_hash}]\n{c.text}"
+        for c in chosen_chunks
     )
     system_prompt = (
         "You are a strict financial document extraction engine. "
@@ -145,7 +155,9 @@ def run_extraction_pipeline(
 
     blocks = getattr(msg, "content", None) or []
     raw_text = "\n".join(
-        getattr(b, "text", "") for b in blocks if getattr(b, "type", "") == "text" or hasattr(b, "text")
+        getattr(b, "text", "")
+        for b in blocks
+        if getattr(b, "type", "") == "text" or hasattr(b, "text")
     ).strip()
     citations = parse_and_verify_citations(raw_text, chosen_chunks)
     for cit in citations:
@@ -164,24 +176,41 @@ def run_extraction_pipeline(
     return list(rag.citations.values()), telemetry
 
 
-def _parse_rate_from_citation(cit: ClauseCitation, pattern: str) -> Optional[Decimal]:
+def _parse_rate_from_citation(cit: ClauseCitation, pattern: str) -> Decimal | None:
     blob = f"{cit.extracted_rule} {cit.quote_span or ''}"
     m = re.search(pattern, blob, flags=re.IGNORECASE)
     if not m:
         return None
     val = Decimal(m.group(1))
-    return val / Decimal("100") if val > Decimal("1") else val
+    return val / Decimal(100) if val > Decimal(1) else val
 
 
-def _extract_typed_citation_rates(cit: ClauseCitation) -> tuple[Optional[Decimal], Optional[Decimal], Optional[Decimal]]:
-    hurdle = cit.hurdle_rate if cit.hurdle_rate is not None else _parse_rate_from_citation(
-        cit, r"(?:(\d+(?:\.\d+)?)\s*%\s*(?:preferred\s+)?hurdle|(?:hurdle|preferred\s+return)\s*(?:rate)?\s*(?:of|:|=)?\s*(\d+(?:\.\d+)?)\s*%)"
+def _extract_typed_citation_rates(
+    cit: ClauseCitation,
+) -> tuple[Decimal | None, Decimal | None, Decimal | None]:
+    hurdle = (
+        cit.hurdle_rate
+        if cit.hurdle_rate is not None
+        else _parse_rate_from_citation(
+            cit,
+            r"(?:(\d+(?:\.\d+)?)\s*%\s*(?:preferred\s+)?hurdle|(?:hurdle|preferred\s+return)\s*(?:rate)?\s*(?:of|:|=)?\s*(\d+(?:\.\d+)?)\s*%)",
+        )
     )
-    carry = cit.carry_rate if cit.carry_rate is not None else _parse_rate_from_citation(
-        cit, r"(?:(\d+(?:\.\d+)?)\s*%\s*(?:carry|carried\s+interest)|(?:carry|carried\s+interest)\s*(?:rate)?\s*(?:of|:|=)?\s*(\d+(?:\.\d+)?)\s*%)"
+    carry = (
+        cit.carry_rate
+        if cit.carry_rate is not None
+        else _parse_rate_from_citation(
+            cit,
+            r"(?:(\d+(?:\.\d+)?)\s*%\s*(?:carry|carried\s+interest)|(?:carry|carried\s+interest)\s*(?:rate)?\s*(?:of|:|=)?\s*(\d+(?:\.\d+)?)\s*%)",
+        )
     )
-    catch_up = cit.catch_up_rate if cit.catch_up_rate is not None else _parse_rate_from_citation(
-        cit, r"(?:(\d+(?:\.\d+)?)\s*%\s*catch[- ]?up|catch[- ]?up\s*(?:rate)?\s*(?:of|:|=)?\s*(\d+(?:\.\d+)?)\s*%)"
+    catch_up = (
+        cit.catch_up_rate
+        if cit.catch_up_rate is not None
+        else _parse_rate_from_citation(
+            cit,
+            r"(?:(\d+(?:\.\d+)?)\s*%\s*catch[- ]?up|catch[- ]?up\s*(?:rate)?\s*(?:of|:|=)?\s*(\d+(?:\.\d+)?)\s*%)",
+        )
     )
     return hurdle, carry, catch_up
 
@@ -212,11 +241,13 @@ def resolve_authoritative_waterfall_terms(
     lpa_candidates = [lpa_citation_id]
     if lpa_citation_id == "CIT-LPA-01":
         lpa_candidates.append("CIT-LPA-001")
-    resolved_lpa_id = next((cid for cid in lpa_candidates if cid in rag.citations), lpa_citation_id)
+    resolved_lpa_id = next(
+        (cid for cid in lpa_candidates if cid in rag.citations), lpa_citation_id
+    )
 
     lpa_cit = rag.citations.get(resolved_lpa_id)
-    lpa_hurdle: Optional[Decimal] = None
-    lpa_carry: Optional[Decimal] = None
+    lpa_hurdle: Decimal | None = None
+    lpa_carry: Decimal | None = None
     if lpa_cit and lpa_cit.grounding_verified:
         lpa_hurdle, lpa_carry, lpa_catch_up = _extract_typed_citation_rates(lpa_cit)
         if lpa_catch_up is not None:
@@ -264,6 +295,7 @@ def resolve_authoritative_waterfall_terms(
     )
     return bound_inp, warnings
 
+
 def compute_and_stage_proposal(
     *,
     rag: ClauseExtractorRAG,
@@ -278,8 +310,8 @@ def compute_and_stage_proposal(
     sl_citation_id: str = "CIT-SL-001",
     mfn_citation_id: str = "CIT-MFN-001",
     allow_ungrounded_override: bool = False,
-    override_provenance: Optional[str] = None,
-    structured_covenant_override: Optional[dict] = None,
+    override_provenance: str | None = None,
+    structured_covenant_override: dict | None = None,
 ) -> AllocationProposal:
     """Resolve citations, check divergence warnings, fail-close on ungrounded citations, and stage HITL."""
     sl_cit = rag.get_citation(sl_citation_id)
@@ -301,14 +333,25 @@ def compute_and_stage_proposal(
             raise MissingOverrideProvenanceError(
                 "Structured covenant override requires explicit override_provenance."
             )
-        if "fee_discount_bps" in structured_covenant_override and structured_covenant_override["fee_discount_bps"] != lp_bps:
+        if (
+            "fee_discount_bps" in structured_covenant_override
+            and structured_covenant_override["fee_discount_bps"] != lp_bps
+        ):
             warnings.append("COVENANT_OVERRIDE_WARNING")
             lp_bps = int(structured_covenant_override["fee_discount_bps"])
         # LPA binding in resolve_authoritative_waterfall_terms() strictly governs hurdle_rate and carry_rate.
-        if "hurdle_rate" in structured_covenant_override and Decimal(str(structured_covenant_override["hurdle_rate"])) != inp.hurdle_rate:
+        if (
+            "hurdle_rate" in structured_covenant_override
+            and Decimal(str(structured_covenant_override["hurdle_rate"]))
+            != inp.hurdle_rate
+        ):
             warnings.append("PROVENANCE_DIVERGENCE_WARNING")
             warnings.append("LPA_BINDING_OVERRIDES_REQUEST_HURDLE")
-        if "carry_rate" in structured_covenant_override and Decimal(str(structured_covenant_override["carry_rate"])) != inp.carry_rate:
+        if (
+            "carry_rate" in structured_covenant_override
+            and Decimal(str(structured_covenant_override["carry_rate"]))
+            != inp.carry_rate
+        ):
             warnings.append("PROVENANCE_DIVERGENCE_WARNING")
             warnings.append("LPA_BINDING_OVERRIDES_REQUEST_CARRY")
 

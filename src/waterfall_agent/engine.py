@@ -4,8 +4,7 @@ All monetary calculations use Python Decimal with ROUND_HALF_UP—never IEEE-754
 Every computed allocation produces a typed WaterfallBreakdown and stages as PENDING_HITL.
 """
 
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Optional
+from decimal import ROUND_HALF_UP, Decimal
 
 from .models import (
     AllocationProposal,
@@ -46,8 +45,8 @@ class WaterfallEngine:
         effective_discount_bps: int | None = None,
         grounding_verified: bool = True,
         allow_ungrounded_override: bool = False,
-        override_provenance: Optional[str] = None,
-        provenance_warnings: Optional[list[str]] = None,
+        override_provenance: str | None = None,
+        provenance_warnings: list[str] | None = None,
         proposer_id: str = "AGENT-WF-01",
     ) -> AllocationProposal:
         if not grounding_verified and not allow_ungrounded_override:
@@ -57,14 +56,19 @@ class WaterfallEngine:
             )
 
         warnings = list(provenance_warnings or [])
-        if allow_ungrounded_override or warnings:
-            if not (override_provenance and override_provenance.strip()):
-                raise MissingOverrideProvenanceError(
-                    f"Proposal {proposal_id} requires explicit override_provenance for override/divergent inputs."
-                )
+        if (allow_ungrounded_override or warnings) and not (
+            override_provenance and override_provenance.strip()
+        ):
+            raise MissingOverrideProvenanceError(
+                f"Proposal {proposal_id} requires explicit override_provenance for override/divergent inputs."
+            )
 
         # Enforce MFN cap even if caller passes a higher peer discount.
-        requested_bps = lp.fee_discount_bps if effective_discount_bps is None else effective_discount_bps
+        requested_bps = (
+            lp.fee_discount_bps
+            if effective_discount_bps is None
+            else effective_discount_bps
+        )
         discount_bps = min(requested_bps, lp.mfn_cap_bps)
 
         risk_flags: list[str] = ["MANDATORY_HITL_ALLOCATION"]
@@ -109,8 +113,15 @@ class WaterfallEngine:
 
         tier3_catch_up_gp = ZERO
         tier3_catch_up_lp = ZERO
-        if carry_rate > ZERO and tier2_pref > ZERO and remaining > ZERO and catch_up_rate > carry_rate:
-            catch_up_tier_cap = _q2(tier2_pref * carry_rate / (catch_up_rate - carry_rate))
+        if (
+            carry_rate > ZERO
+            and tier2_pref > ZERO
+            and remaining > ZERO
+            and catch_up_rate > carry_rate
+        ):
+            catch_up_tier_cap = _q2(
+                tier2_pref * carry_rate / (catch_up_rate - carry_rate)
+            )
             tier3_total = min(remaining, catch_up_tier_cap)
             tier3_catch_up_gp = _q2(tier3_total * catch_up_rate)
             tier3_catch_up_lp = max(ZERO, tier3_total - tier3_catch_up_gp)
@@ -123,13 +134,19 @@ class WaterfallEngine:
         total_gp_carry = _q2(tier3_catch_up_gp + tier4_gp_carry)
 
         # Fee discount applied as quarterly management fee offset on LP commitment.
-        discount_rate = Decimal(discount_bps) / Decimal("10000")
+        discount_rate = Decimal(discount_bps) / Decimal(10000)
         net_fee_rate = max(Decimal("0.0000"), inp.base_mgmt_fee_rate - discount_rate)
         quarterly_fee = _q2(lp.commitment_amount * net_fee_rate * inp.accrual_fraction)
 
         net_allocation = max(
             ZERO,
-            _q2(tier1_roc + tier2_pref + tier3_catch_up_lp + tier4_lp_split - quarterly_fee),
+            _q2(
+                tier1_roc
+                + tier2_pref
+                + tier3_catch_up_lp
+                + tier4_lp_split
+                - quarterly_fee
+            ),
         )
 
         # Closed-period immutability: stage adjustments in closed quarters as TRUE_UP.

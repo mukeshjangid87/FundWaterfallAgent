@@ -23,7 +23,11 @@ from .models import (
     WaterfallBreakdown,
     WaterfallInput,
 )
-from .pipeline import compute_and_stage_proposal, parse_and_verify_citations, run_extraction_pipeline
+from .pipeline import (
+    compute_and_stage_proposal,
+    parse_and_verify_citations,
+    run_extraction_pipeline,
+)
 from .rag import (
     ClauseExtractorRAG,
     detect_prompt_injection,
