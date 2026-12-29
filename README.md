@@ -8,7 +8,7 @@ Global alternative asset manager GCCs reconcile quarterly LP payouts across 150-
 
 This project resolves those failure modes by keeping LLMs strictly read-only for extraction, computing waterfalls in deterministic `Decimal` (`ROUND_HALF_UP`), gating approvals behind maker-checker HITL (`PENDING_HITL` with SoD), and enforcing idempotent, reversible `RED_WRITE_GATED` ledger commits.
 
-# FundWaterfallAgent (v3.1.0)
+# FundWaterfallAgent
 
 Deterministic-first **Fund Waterfall & LP Covenant Agent** for alternative asset manager GCCs. LLMs extract and propose; pure-`Decimal` code computes; humans approve via maker-checker HITL; and `RED_WRITE_GATED` ledger writes fail closed unless idempotent and signed.
 
@@ -85,6 +85,30 @@ PYTHONPATH=src python scripts/run_golden_evals.py
 PYTHONPATH=src python scripts/demo_realtime.py --mode offline
 PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # 2 modes to run the demo
 ```
+
+```
+text
+# Test is as a real mockup server and see requests access
+[Terminal 1] To run it as a real server: uvicorn waterfall_agent.api:app --reload
+[Terminal 2] 
+curl -i http://127.0.0.1:8000/healthz   # 200
+curl -i -X POST http://127.0.0.1:8000/v1/ingest # 401
+HTTP/1.1 200 OK
+date: Tue, 29 Dec 2026 13:42:52 GMT
+server: uvicorn
+content-length: 41
+content-type: application/json
+x-request-id: 27bf2360-dfb7-4940-9a5c-46cc4eb23a03
+
+{"status":"ok","service":"waterfall-api"}HTTP/1.1 401 Unauthorized
+date: Tue, 29 Dec 2026 13:42:52 GMT
+server: uvicorn
+content-length: 37
+content-type: application/json
+x-request-id: bc20b586-5c0d-492b-9a9e-79d19d995a03
+
+```
+
 ## Results & Worked Example
 - Waterfall math uses `Decimal` (`ROUND_HALF_UP`) across pro-rata share, return of capital, preferred return, GP catch-up, carry split, and MFN-capped fee offsets.
 - Reconcile the worked example against your spreadsheet before approving a distribution; see `SCOPING.md` for release gates and `docs/customer_story.md` for the one-page adoption summary.
@@ -98,9 +122,10 @@ PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # 2 modes to run
 
 ## Documentation
 - [SCOPING.md](SCOPING.md) — Problem statement, target KPIs, and rollout phases
-- [DECISIONS.md](DECISIONS.md) — ADR-001 through ADR-012 and Pilot vs. GA matrix
+- [DECISIONS.md](DECISIONS.md) — Decisions on System Architecture
 - [docs/API.md](docs/API.md) — FastAPI endpoints and `curl` walkthrough
-- [docs/EVALS.md](docs/EVALS.md) — 35-case golden evals and test inventory (15 pytest cases)
+- [docs/EVALS.md](docs/EVALS.md) — 35-case golden evals and test inventory (17 pytest cases)
+- [docs/customer_story.md](docs/customer_story.md) — Customer problem, assumed baseline and targets, adoption plan
 - [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md) — Local verification log
 
 ## Glossary (Fund Accounting & Private Markets)

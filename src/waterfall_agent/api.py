@@ -230,23 +230,25 @@ def require_jwt(authorization: Optional[str] = Header(None, alias="Authorization
     token = authorization[len("Bearer ") :].strip()
     return verify_jwt_token(token)
 
+def _assert_role(claims: dict[str, Any], *allowed: str) -> None:
+    if str(claims.get("role", "")).upper() not in allowed:
+        raise HTTPException(status_code=403, detail="Role not permitted for this action")
+
 
 def _assert_scope(claims: dict[str, Any], fund_id: str, lp_id: Optional[str] = None) -> None:
-    role = str(claims.get("role", "")).upper()
-    if role == "ADMIN":
+    if str(claims.get("role", "")).upper() == "ADMIN":
         return
     allowed_funds = set(claims.get("funds", []))
     if claims.get("fund_id"):
         allowed_funds.add(claims["fund_id"])
-    if allowed_funds and fund_id not in allowed_funds:
+    if fund_id not in allowed_funds:
         raise HTTPException(status_code=403, detail=f"Token not authorized for fund {fund_id}")
     if lp_id is not None:
         allowed_lps = set(claims.get("lps", []))
         if claims.get("lp_id"):
             allowed_lps.add(claims["lp_id"])
-        if allowed_lps and lp_id not in allowed_lps:
+        if lp_id not in allowed_lps:
             raise HTTPException(status_code=403, detail=f"Token not authorized for LP {lp_id}")
-
 
 @app.middleware("http")
 async def add_request_logging(request: Request, call_next):
@@ -299,6 +301,7 @@ def healthz() -> dict[str, str]:
 
 @app.post("/v1/ingest")
 def ingest_docs(claims: dict[str, Any] = Depends(require_jwt)) -> dict[str, int]:
+    _assert_role(claims, "ANALYST", "CONTROLLER", "ADMIN")
     state = get_runtime_state()
     docs_dir = _resolve_docs_dir(state.docs_dir)
     if not docs_dir.is_dir():
@@ -311,6 +314,7 @@ def ingest_docs(claims: dict[str, Any] = Depends(require_jwt)) -> dict[str, int]
 
 @app.post("/v1/proposals/compute")
 def compute_proposal(req: ComputeRequest, claims: dict[str, Any] = Depends(require_jwt)) -> dict:
+    _assert_role(claims, "ANALYST", "CONTROLLER", "ADMIN")
     state = get_runtime_state()
     _assert_scope(claims, req.fund_id, req.lp_id)
     if not state.rag.citations:
@@ -383,6 +387,8 @@ def hitl_decision(
         raise HTTPException(status_code=403, detail="Only CONTROLLER or ADMIN may decide HITL proposals")
     reviewer_id = str(claims["sub"])
     try:
+        row = state.queue._get_row(proposal_id)
+        _assert_scope(claims, row["fund_id"], row["lp_id"])
         if req.decision.upper() == "APPROVED":
             state.queue.approve(proposal_id, reviewer_id=reviewer_id, reason=req.reason)
         elif req.decision.upper() == "REJECTED":

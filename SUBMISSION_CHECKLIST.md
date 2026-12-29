@@ -9,7 +9,7 @@ Attach or paste the exact local outputs below before final submission.
 
 ## Local Command Outputs
 - [x] `python scripts/run_messy_llm_eval.py --live` (reports no failures)
-- [x] `python -m pytest -v` (15/15 passing)
+- [x] `python -m pytest -v` (17/17 passing)
 - [x] `PYTHONPATH=src python scripts/run_golden_evals.py` (`total_cases: 35`, `100.0%` grounding & prompt-injection block)
 - [x] `PYTHONPATH=src python scripts/demo_realtime.py --mode offline` (exit `0`, `PROP-DEMO-01`, `idempotent_replay=True`, `clock_collision=False`)
 - [x] `PYTHONPATH=src python scripts/demo_realtime.py --mode llm` (exit `0`, `PROP-DEMO-01`, `idempotent_replay=True`, `clock_collision=False`)
@@ -43,25 +43,27 @@ rootdir: /home/mukeshjangid87/jupyter-proj/FundWaterfallAgent
 configfile: pyproject.toml
 testpaths: tests
 plugins: platformdirs-4.15.1, anyio-4.16.0
-collected 15 items                                                                                                       
+collected 17 items                                                                                                       
 
-tests/test_review_v3_2_4.py::test_lpa_term_binding_blocks_99_pct_hurdle_and_carry_without_override PASSED          [  6%]
-tests/test_review_v3_2_4.py::test_explicit_closed_periods_table_and_no_ledger_inference PASSED                     [ 13%]
-tests/test_review_v3_2_4.py::test_messy_clauses_30_corpus_distinct PASSED                                          [ 20%]
-tests/test_review_v3_2_4.py::test_close_period_endpoint_seeds_fund_and_blocks_missing_lpa_terms PASSED             [ 26%]
-tests/test_review_v3_2_4.py::test_compute_request_paid_in_capital_suppresses_commitment_fallback PASSED            [ 33%]
-tests/test_strict_grounding_and_evals.py::test_rejects_bps_mismatch_and_section_number_collision PASSED            [ 40%]
-tests/test_strict_grounding_and_evals.py::test_metrics_and_eval_script_honors_mode_llm_flag PASSED                 [ 46%]
-tests/test_waterfall_evals.py::test_waterfall_breakdown_and_10m_vs_100m_reconciliation PASSED                      [ 53%]
-tests/test_waterfall_evals.py::test_quote_span_chunk_hash_and_unit_aware_grounding PASSED                          [ 60%]
-tests/test_waterfall_evals.py::test_fail_closed_staging_and_provenance_override PASSED                             [ 66%]
-tests/test_waterfall_regressions.py::test_gp_carry_not_double_counted_full_catchup PASSED                          [ 73%]
-tests/test_waterfall_regressions.py::test_partial_catchup_splits_tier3_with_lp PASSED                              [ 80%]
-tests/test_waterfall_regressions.py::test_separation_of_duties_and_state_transition PASSED                         [ 86%]
-tests/test_waterfall_regressions.py::test_idempotency_retry_dlq_and_reversal PASSED                                [ 93%]
+tests/test_access_control.py::test_viewer_cannot_propose PASSED                                                    [  5%]
+tests/test_access_control.py::test_controller_of_another_fund_cannot_approve PASSED                                [ 11%]
+tests/test_review_v3_2_4.py::test_lpa_term_binding_blocks_99_pct_hurdle_and_carry_without_override PASSED          [ 17%]
+tests/test_review_v3_2_4.py::test_explicit_closed_periods_table_and_no_ledger_inference PASSED                     [ 23%]
+tests/test_review_v3_2_4.py::test_messy_clauses_30_corpus_distinct PASSED                                          [ 29%]
+tests/test_review_v3_2_4.py::test_close_period_endpoint_seeds_fund_and_blocks_missing_lpa_terms PASSED             [ 35%]
+tests/test_review_v3_2_4.py::test_compute_request_paid_in_capital_suppresses_commitment_fallback PASSED            [ 41%]
+tests/test_strict_grounding_and_evals.py::test_rejects_bps_mismatch_and_section_number_collision PASSED            [ 47%]
+tests/test_strict_grounding_and_evals.py::test_metrics_and_eval_script_honors_mode_llm_flag PASSED                 [ 52%]
+tests/test_waterfall_evals.py::test_waterfall_breakdown_and_10m_vs_100m_reconciliation PASSED                      [ 58%]
+tests/test_waterfall_evals.py::test_quote_span_chunk_hash_and_unit_aware_grounding PASSED                          [ 64%]
+tests/test_waterfall_evals.py::test_fail_closed_staging_and_provenance_override PASSED                             [ 70%]
+tests/test_waterfall_regressions.py::test_gp_carry_not_double_counted_full_catchup PASSED                          [ 76%]
+tests/test_waterfall_regressions.py::test_partial_catchup_splits_tier3_with_lp PASSED                              [ 82%]
+tests/test_waterfall_regressions.py::test_separation_of_duties_and_state_transition PASSED                         [ 88%]
+tests/test_waterfall_regressions.py::test_idempotency_retry_dlq_and_reversal PASSED                                [ 94%]
 tests/test_waterfall_regressions.py::test_acl_cache_streaming_and_red_mcp_gate PASSED                              [100%]
 
-=================================================== 15 passed in 0.77s ===================================================
+=================================================== 17 passed in 0.94s ===================================================
 
 ```text
 # run_golden_evals.py output here
