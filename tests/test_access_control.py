@@ -59,3 +59,69 @@ def test_controller_of_another_fund_cannot_approve():
         headers=_auth("CONTROLLER", fund_id="OTHER-FUND", lp_id="LP-999"),
     )
     assert res.status_code == 403
+
+
+def test_jwt_exp_exact_boundary_and_nbf_enforced():
+    now = int(time.time())
+    exp_now_claims = {
+        "sub": "user-exp",
+        "role": "ANALYST",
+        "iss": "waterfall-auth",
+        "aud": "waterfall-api",
+        "exp": now,
+        "fund_id": "FUND-PE-IV",
+        "lp_id": "LP-001",
+    }
+    h = _b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+    p = _b64(json.dumps(exp_now_claims).encode())
+    s = _b64(hmac.new(SECRET.encode(), f"{h}.{p}".encode(), hashlib.sha256).digest())
+    res = client.get("/v1/audit/PROP-001", headers={"Authorization": f"Bearer {h}.{p}.{s}"})
+    assert res.status_code == 401
+
+    nbf_future_claims = {**exp_now_claims, "exp": now + 600, "nbf": now + 120}
+    p2 = _b64(json.dumps(nbf_future_claims).encode())
+    s2 = _b64(hmac.new(SECRET.encode(), f"{h}.{p2}".encode(), hashlib.sha256).digest())
+    res2 = client.get("/v1/audit/PROP-001", headers={"Authorization": f"Bearer {h}.{p2}.{s2}"})
+    assert res2.status_code == 401
+
+
+def test_audit_empty_unknown_proposal_requires_scope():
+    res = client.get(
+        "/v1/audit/UNKNOWN-PROP-999",
+        headers=_auth("ANALYST"),
+    )
+    assert res.status_code == 403
+
+
+def test_closed_periods_db_error_propagates():
+    from decimal import Decimal
+    from waterfall_agent import AuditStore, ClauseCitation, WaterfallInput
+    from waterfall_agent.pipeline import resolve_authoritative_waterfall_terms
+    from waterfall_agent.rag import ClauseExtractorRAG
+
+    audit = AuditStore(":memory:")
+    rag = ClauseExtractorRAG()
+    rag.citations["CIT-LPA-01"] = ClauseCitation(
+        citation_id="CIT-LPA-01",
+        fund_id="FUND-PE-IV",
+        lp_id=None,
+        doc_type="LPA",
+        doc_ref="LPA.pdf",
+        section_ref="Art. 5",
+        extracted_rule="8% preferred hurdle; 20% carry",
+        confidence=Decimal("0.99"),
+        grounding_verified=True,
+    )
+    audit.conn.execute("DROP TABLE closed_periods")
+    inp = WaterfallInput(
+        fund_id="FUND-PE-IV",
+        period="2026-Q2",
+        gross_proceeds=Decimal("1000.00"),
+        return_of_capital=Decimal("0.00"),
+        hurdle_rate=Decimal("0.08"),
+        carry_rate=Decimal("0.20"),
+        base_mgmt_fee_rate=Decimal("0.015"),
+    )
+    import pytest
+    with pytest.raises(Exception):
+        resolve_authoritative_waterfall_terms(rag=rag, audit=audit, inp=inp)

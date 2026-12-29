@@ -9,7 +9,7 @@ Attach or paste the exact local outputs below before final submission.
 
 ## Local Command Outputs
 - [x] `python scripts/run_messy_llm_eval.py --live` (reports no failures)
-- [x] `python -m pytest -v` (17/17 passing)
+- [x] `python -m pytest -v` (20/20 passing after security & DB-error fixes)
 - [x] `PYTHONPATH=src python scripts/run_golden_evals.py` (`total_cases: 35`, `100.0%` grounding & prompt-injection block)
 - [x] `PYTHONPATH=src python scripts/demo_realtime.py --mode offline` (exit `0`, `PROP-DEMO-01`, `idempotent_replay=True`, `clock_collision=False`)
 - [x] `PYTHONPATH=src python scripts/demo_realtime.py --mode llm` (exit `0`, `PROP-DEMO-01`, `idempotent_replay=True`, `clock_collision=False`)
@@ -43,28 +43,30 @@ rootdir: /home/mukeshjangid87/jupyter-proj/FundWaterfallAgent
 configfile: pyproject.toml
 testpaths: tests
 plugins: platformdirs-4.15.1, anyio-4.16.0
-collected 17 items                                                                                                       
+collected 20 items                                                                                                       
 
 tests/test_access_control.py::test_viewer_cannot_propose PASSED                                                    [  5%]
-tests/test_access_control.py::test_controller_of_another_fund_cannot_approve PASSED                                [ 11%]
-tests/test_review_v3_2_4.py::test_lpa_term_binding_blocks_99_pct_hurdle_and_carry_without_override PASSED          [ 17%]
-tests/test_review_v3_2_4.py::test_explicit_closed_periods_table_and_no_ledger_inference PASSED                     [ 23%]
-tests/test_review_v3_2_4.py::test_messy_clauses_30_corpus_distinct PASSED                                          [ 29%]
-tests/test_review_v3_2_4.py::test_close_period_endpoint_seeds_fund_and_blocks_missing_lpa_terms PASSED             [ 35%]
-tests/test_review_v3_2_4.py::test_compute_request_paid_in_capital_suppresses_commitment_fallback PASSED            [ 41%]
-tests/test_strict_grounding_and_evals.py::test_rejects_bps_mismatch_and_section_number_collision PASSED            [ 47%]
-tests/test_strict_grounding_and_evals.py::test_metrics_and_eval_script_honors_mode_llm_flag PASSED                 [ 52%]
-tests/test_waterfall_evals.py::test_waterfall_breakdown_and_10m_vs_100m_reconciliation PASSED                      [ 58%]
-tests/test_waterfall_evals.py::test_quote_span_chunk_hash_and_unit_aware_grounding PASSED                          [ 64%]
-tests/test_waterfall_evals.py::test_fail_closed_staging_and_provenance_override PASSED                             [ 70%]
-tests/test_waterfall_regressions.py::test_gp_carry_not_double_counted_full_catchup PASSED                          [ 76%]
-tests/test_waterfall_regressions.py::test_partial_catchup_splits_tier3_with_lp PASSED                              [ 82%]
-tests/test_waterfall_regressions.py::test_separation_of_duties_and_state_transition PASSED                         [ 88%]
-tests/test_waterfall_regressions.py::test_idempotency_retry_dlq_and_reversal PASSED                                [ 94%]
+tests/test_access_control.py::test_controller_of_another_fund_cannot_approve PASSED                                [ 10%]
+tests/test_access_control.py::test_jwt_exp_exact_boundary_and_nbf_enforced PASSED                                  [ 15%]
+tests/test_access_control.py::test_audit_empty_unknown_proposal_requires_scope PASSED                              [ 20%]
+tests/test_access_control.py::test_closed_periods_db_error_propagates PASSED                                       [ 25%]
+tests/test_term_binding_and_close.py::test_lpa_term_binding_blocks_99_pct_hurdle_and_carry_without_override PASSED          [ 30%]
+tests/test_term_binding_and_close.py::test_explicit_closed_periods_table_and_no_ledger_inference PASSED                     [ 35%]
+tests/test_term_binding_and_close.py::test_messy_clauses_30_corpus_distinct PASSED                                          [ 40%]
+tests/test_term_binding_and_close.py::test_close_period_endpoint_seeds_fund_and_blocks_missing_lpa_terms PASSED             [ 45%]
+tests/test_term_binding_and_close.py::test_compute_request_paid_in_capital_suppresses_commitment_fallback PASSED            [ 50%]
+tests/test_strict_grounding_and_evals.py::test_rejects_bps_mismatch_and_section_number_collision PASSED            [ 55%]
+tests/test_strict_grounding_and_evals.py::test_metrics_and_eval_script_honors_mode_llm_flag PASSED                 [ 60%]
+tests/test_waterfall_evals.py::test_waterfall_breakdown_and_10m_vs_100m_reconciliation PASSED                      [ 65%]
+tests/test_waterfall_evals.py::test_quote_span_chunk_hash_and_unit_aware_grounding PASSED                          [ 70%]
+tests/test_waterfall_evals.py::test_fail_closed_staging_and_provenance_override PASSED                             [ 75%]
+tests/test_waterfall_regressions.py::test_gp_carry_not_double_counted_full_catchup PASSED                          [ 80%]
+tests/test_waterfall_regressions.py::test_partial_catchup_splits_tier3_with_lp PASSED                              [ 85%]
+tests/test_waterfall_regressions.py::test_separation_of_duties_and_state_transition PASSED                         [ 90%]
+tests/test_waterfall_regressions.py::test_idempotency_retry_dlq_and_reversal PASSED                                [ 95%]
 tests/test_waterfall_regressions.py::test_acl_cache_streaming_and_red_mcp_gate PASSED                              [100%]
 
-=================================================== 17 passed in 0.94s ===================================================
-
+=================================================== 20 passed in 1.13s ===================================================
 ```text
 # run_golden_evals.py output here
 {
@@ -137,4 +139,4 @@ content-type: application/json
 x-request-id: bc20b586-5c0d-492b-9a9e-79d19d995a03
 
 ```
-- Eval note: 30 hand-written cases, self-labelled (not general accuracy).
+- Eval note: 30 hand-written cases, self-labelled (not general accuracy); `M-01` raw LLM output was a false positive (`model_precision: 0.9`, `model_f1: 0.9474`) before the `requires_commitment_input` guard. `messy_clauses_32.json` contains templated repeats flagged via `is_templated_duplicate`.

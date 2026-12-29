@@ -49,6 +49,9 @@ class RuntimeState:
     queue: HITLQueue
     ledger: LedgerWriter
     red_post_tool: MCPTool
+    _jwt_secret_explicit: bool = False
+    _jwt_issuer_explicit: bool = False
+    _jwt_audience_explicit: bool = False
 
 
 def _resolve_docs_dir(explicit_docs_dir: Optional[str | Path] = None) -> Path:
@@ -128,10 +131,13 @@ def configure_runtime(
         state.red_post_tool = MCPTool("post_ledger_entry", MCPBadge.RED_WRITE_GATED, state.ledger.post_entry)
     if jwt_secret is not None:
         state.jwt_secret = jwt_secret
+        state._jwt_secret_explicit = True
     if jwt_issuer is not None:
         state.jwt_issuer = jwt_issuer
+        state._jwt_issuer_explicit = True
     if jwt_audience is not None:
         state.jwt_audience = jwt_audience
+        state._jwt_audience_explicit = True
     if webhook_secret is not None:
         state.webhook_secret = webhook_secret
     if mfn_cap_bps is not None:
@@ -192,9 +198,22 @@ def _b64url_decode(segment: str) -> bytes:
 
 def verify_jwt_token(token: str, secret: Optional[str] = None) -> dict[str, Any]:
     state = get_runtime_state()
-    effective_secret = secret if secret is not None else os.getenv("WATERFALL_JWT_SECRET", state.jwt_secret)
-    effective_issuer = os.getenv("WATERFALL_JWT_ISSUER", state.jwt_issuer)
-    effective_audience = os.getenv("WATERFALL_JWT_AUDIENCE", state.jwt_audience)
+    env_secret = os.getenv("WATERFALL_JWT_SECRET")
+    env_issuer = os.getenv("WATERFALL_JWT_ISSUER")
+    env_audience = os.getenv("WATERFALL_JWT_AUDIENCE")
+    if secret is not None:
+        effective_secret = secret
+    elif state._jwt_secret_explicit:
+        effective_secret = state.jwt_secret
+    else:
+        effective_secret = env_secret if env_secret is not None else state.jwt_secret
+
+    effective_issuer = state.jwt_issuer if state._jwt_issuer_explicit else (
+        env_issuer if env_issuer is not None else state.jwt_issuer
+    )
+    effective_audience = state.jwt_audience if state._jwt_audience_explicit else (
+        env_audience if env_audience is not None else state.jwt_audience
+    )
     parts = token.split(".")
     if len(parts) != 3:
         raise HTTPException(status_code=401, detail="Malformed JWT token")
@@ -213,8 +232,21 @@ def verify_jwt_token(token: str, secret: Optional[str] = None) -> dict[str, Any]
     if not hmac.compare_digest(expected_sig, sig_b64):
         raise HTTPException(status_code=401, detail="Invalid JWT signature")
     now = int(time.time())
-    if "exp" not in payload or int(payload["exp"]) < now:
+    if "exp" not in payload:
         raise HTTPException(status_code=401, detail="JWT token expired")
+    try:
+        exp_ts = int(payload["exp"])
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=401, detail="Invalid JWT exp claim") from exc
+    if exp_ts <= now:
+        raise HTTPException(status_code=401, detail="JWT token expired")
+    if "nbf" in payload and payload["nbf"] is not None:
+        try:
+            nbf_ts = int(payload["nbf"])
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=401, detail="Invalid JWT nbf claim") from exc
+        if nbf_ts > now:
+            raise HTTPException(status_code=401, detail="JWT token not yet valid")
     if effective_issuer and payload.get("iss") != effective_issuer:
         raise HTTPException(status_code=401, detail="Invalid JWT issuer")
     if effective_audience and payload.get("aud") != effective_audience:
@@ -299,17 +331,41 @@ def healthz() -> dict[str, str]:
     return {"status": "ok", "service": "waterfall-api"}
 
 
+def _ingest_docs_internal(
+    state: RuntimeState,
+    actor: str,
+    mode: Optional[str] = None,
+) -> dict[str, int]:
+    docs_dir = _resolve_docs_dir(state.docs_dir)
+    if not docs_dir.is_dir():
+        raise HTTPException(status_code=500, detail=f"Docs directory not found: {docs_dir}")
+    effective_mode = (
+        mode
+        or os.getenv("WATERFALL_INGEST_MODE")
+        or getattr(state.rag, "mode", "offline")
+        or "offline"
+    ).strip().lower()
+    if effective_mode not in {"offline", "llm"}:
+        effective_mode = "offline"
+    pdfs, chunks = state.rag.ingest_directory(docs_dir)
+    cits, telemetry = run_extraction_pipeline(state.rag, mode=effective_mode)
+    _log(
+        "docs_ingested",
+        actor=actor,
+        mode=effective_mode,
+        model_id=telemetry.model_id,
+        pdfs=pdfs,
+        chunks=chunks,
+        citations=len(cits),
+    )
+    return {"pdf_count": pdfs, "chunk_count": chunks, "citation_count": len(cits)}
+
+
 @app.post("/v1/ingest")
 def ingest_docs(claims: dict[str, Any] = Depends(require_jwt)) -> dict[str, int]:
     _assert_role(claims, "ANALYST", "CONTROLLER", "ADMIN")
     state = get_runtime_state()
-    docs_dir = _resolve_docs_dir(state.docs_dir)
-    if not docs_dir.is_dir():
-        raise HTTPException(status_code=500, detail=f"Docs directory not found: {docs_dir}")
-    pdfs, chunks = state.rag.ingest_directory(docs_dir)
-    cits, _ = run_extraction_pipeline(state.rag, mode="offline")
-    _log("docs_ingested", actor=claims["sub"], pdfs=pdfs, chunks=chunks, citations=len(cits))
-    return {"pdf_count": pdfs, "chunk_count": chunks, "citation_count": len(cits)}
+    return _ingest_docs_internal(state, actor=str(claims["sub"]))
 
 
 @app.post("/v1/proposals/compute")
@@ -317,8 +373,8 @@ def compute_proposal(req: ComputeRequest, claims: dict[str, Any] = Depends(requi
     _assert_role(claims, "ANALYST", "CONTROLLER", "ADMIN")
     state = get_runtime_state()
     _assert_scope(claims, req.fund_id, req.lp_id)
-    if not state.rag.citations:
-        ingest_docs(claims)
+    if not state.rag.chunks and not state.rag.citations:
+        _ingest_docs_internal(state, actor=str(claims["sub"]))
     inp = WaterfallInput(
         fund_id=req.fund_id,
         period=req.period,
@@ -497,8 +553,32 @@ def close_period(
 
 @app.get("/v1/audit/{proposal_id}")
 def get_audit_trail(proposal_id: str, claims: dict[str, Any] = Depends(require_jwt)) -> list[dict]:
+    _assert_role(claims, "ANALYST", "CONTROLLER", "AUDITOR", "ADMIN")
     state = get_runtime_state()
     events = [e for e in state.audit_store.list_events() if e.get("proposal_id") == proposal_id]
+    if not events:
+        role = str(claims.get("role", "")).upper()
+        if role != "ADMIN":
+            row = state.audit_store.conn.execute(
+                "SELECT fund_id, lp_id FROM hitl_queue WHERE proposal_id = ?",
+                (proposal_id,),
+            ).fetchone()
+            if row:
+                _assert_scope(claims, row["fund_id"], row["lp_id"])
+            else:
+                ledger_row = state.audit_store.conn.execute(
+                    "SELECT fund_id, lp_id FROM ledger_entries WHERE proposal_id = ? LIMIT 1",
+                    (proposal_id,),
+                ).fetchone()
+                if ledger_row:
+                    _assert_scope(claims, ledger_row["fund_id"], ledger_row["lp_id"])
+                else:
+                    allowed_funds = set(claims.get("funds", []))
+                    if claims.get("fund_id"):
+                        allowed_funds.add(claims["fund_id"])
+                    if not allowed_funds:
+                        raise HTTPException(status_code=403, detail="Token lacks fund scope for audit lookup")
+        return []
     for ev in events:
         if ev.get("fund_id"):
             _assert_scope(claims, ev["fund_id"], ev.get("lp_id"))

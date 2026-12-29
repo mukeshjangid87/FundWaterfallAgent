@@ -233,16 +233,13 @@ def resolve_authoritative_waterfall_terms(
     carry = lpa_carry
 
     explicit_closed: set[str] = set(inp.closed_periods)
-    try:
-        rows = audit.conn.execute(
-            "SELECT period FROM closed_periods WHERE fund_id = ?",
-            (inp.fund_id,),
-        ).fetchall()
-        for r in rows:
-            if r["period"]:
-                explicit_closed.add(str(r["period"]))
-    except Exception:
-        pass
+    rows = audit.conn.execute(
+        "SELECT period FROM closed_periods WHERE fund_id = ?",
+        (inp.fund_id,),
+    ).fetchall()
+    for r in rows:
+        if r["period"]:
+            explicit_closed.add(str(r["period"]))
 
     for cid in (resolved_lpa_id, mfn_citation_id):
         cit = rag.citations.get(cid)

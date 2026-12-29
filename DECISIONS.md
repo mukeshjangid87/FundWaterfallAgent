@@ -69,7 +69,7 @@
   - **Single LLM-only extraction path**: Couples CI/invariant checks to live API availability, credentials, and token spend.
 - **Consequences:**
   - **Pros**: Page-scoped windows preserve `page_num` lineage; overlap reduces mid-clause splits; `offline` gives fast, zero-cost regression checks while `llm` handles paraphrase recall behind the same grounding and HITL controls.
-  - **Trade-offs**: Character slicing is layout-blind (tables/footnotes can still break), and `offline` depends on structured `CITATION_ID:`/`RULE:` markers. API ingestion still defaults to `offline` until ADR-014 lands.
+  - **Trade-offs**: Character slicing is layout-blind (tables/footnotes can still break), and `offline` depends on structured `CITATION_ID:`/`RULE:` markers. API ingestion defaults to `offline` via internal non-recursive helper and honors `WATERFALL_INGEST_MODE` (`offline` or `llm`).
 
 ## ADR-011: Replace Static `X-API-Key` Auth with Signed HS256 JWT Claim Binding
 - **Context:** `api.py` previously relied on a static `X-API-Key` header and accepted caller-supplied `proposer_id` / `reviewer_id` and scope fields in request payloads, leaving actor identity and tenant boundaries vulnerable to spoofing or trust-on-first-use mistakes.

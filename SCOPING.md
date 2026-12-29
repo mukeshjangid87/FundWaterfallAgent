@@ -36,7 +36,7 @@
 
 ### 4. Harder evaluation and better retrieval
 - **Problem:** The eval is 30 short, self-labelled clauses, and keyword retrieval may miss unfamiliar wording.
-- **Build:** Long multi-page documents, a second labeller, field-level precision and recall, hybrid search, and an eval gate in CI. Include negations such as `"no discount of 25 bps applies"`.
+- **Build:** Long multi-page documents, deduplicated/non-templated clauses (flagging `messy_clauses_32.json` template repeats), a second labeller, separate unguarded model vs. rule-guarded metrics, hybrid search, and an eval gate in CI. Include negations such as `"no discount of 25 bps applies"`.
 - **Done when:** Retrieval recall, extraction accuracy, cost and latency are reported for each model or prompt change.
 
 ### 5. Reviewer screen
@@ -47,4 +47,4 @@
 ### Smaller fixes
 - Restore tests for webhook deduplication, cross-LP audit access, re-queue safety, cache eviction and MFN boundaries.
 - Add an event ID to the idempotency key, so two real distributions in one quarter do not collide.
-- Let the API use LLM extraction; its ingest path is offline only today.
+- API ingest uses a non-recursive internal helper honoring `WATERFALL_INGEST_MODE` (`offline` or `llm`), with `RuntimeState` override precedence and fail-closed JWT/audit/DB error handling.

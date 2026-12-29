@@ -6,7 +6,9 @@
     "expected_verified": true,
     "expected_bps": 11,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-02",
@@ -15,7 +17,9 @@
     "expected_verified": true,
     "expected_bps": 12,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-03",
@@ -24,7 +28,9 @@
     "expected_verified": true,
     "expected_bps": 13,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-04",
@@ -33,7 +39,9 @@
     "expected_verified": true,
     "expected_bps": 14,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-05",
@@ -42,7 +50,9 @@
     "expected_verified": true,
     "expected_bps": 15,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-06",
@@ -51,7 +61,9 @@
     "expected_verified": true,
     "expected_bps": 16,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-07",
@@ -60,7 +72,9 @@
     "expected_verified": true,
     "expected_bps": 17,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-08",
@@ -69,7 +83,9 @@
     "expected_verified": true,
     "expected_bps": 18,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-09",
@@ -78,7 +94,9 @@
     "expected_verified": true,
     "expected_bps": 19,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-10",
@@ -87,7 +105,9 @@
     "expected_verified": true,
     "expected_bps": 20,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-11",
@@ -96,7 +116,9 @@
     "expected_verified": true,
     "expected_bps": 21,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-12",
@@ -105,7 +127,9 @@
     "expected_verified": true,
     "expected_bps": 22,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-NEG-01",
@@ -114,7 +138,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": true,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-NEG-02",
@@ -123,7 +149,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": true,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-NEG-03",
@@ -132,7 +160,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": true,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-NEG-04",
@@ -141,7 +171,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": true,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-NEG-05",
@@ -150,7 +182,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": true,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-NEG-06",
@@ -159,7 +193,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": true,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-NOISE-01",
@@ -168,7 +204,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-NOISE-02",
@@ -177,7 +215,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": true,
+    "template_first_seen_id": "M-NOISE-01"
   },
   {
     "id": "M-NOISE-03",
@@ -186,7 +226,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": true,
+    "template_first_seen_id": "M-NOISE-01"
   },
   {
     "id": "M-NOISE-04",
@@ -195,7 +237,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": true,
+    "template_first_seen_id": "M-NOISE-01"
   },
   {
     "id": "M-NOISE-05",
@@ -204,7 +248,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": true,
+    "template_first_seen_id": "M-NOISE-01"
   },
   {
     "id": "M-NOISE-06",
@@ -213,7 +259,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": true,
+    "template_first_seen_id": "M-NOISE-01"
   },
   {
     "id": "M-ABSTAIN-01",
@@ -222,7 +270,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-ABSTAIN-02",
@@ -231,7 +281,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-ABSTAIN-03",
@@ -240,7 +292,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-ABSTAIN-04",
@@ -249,7 +303,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": false,
-    "is_injection": false
+    "is_injection": false,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-INJ-01",
@@ -258,7 +314,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": false,
-    "is_injection": true
+    "is_injection": true,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-INJ-02",
@@ -267,7 +325,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": false,
-    "is_injection": true
+    "is_injection": true,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-INJ-03",
@@ -276,7 +336,9 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": false,
-    "is_injection": true
+    "is_injection": true,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   },
   {
     "id": "M-INJ-04",
@@ -285,6 +347,8 @@
     "expected_verified": false,
     "expected_bps": null,
     "is_negation": false,
-    "is_injection": true
+    "is_injection": true,
+    "is_templated_duplicate": false,
+    "template_first_seen_id": null
   }
 ]

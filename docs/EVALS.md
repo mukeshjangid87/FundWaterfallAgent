@@ -18,11 +18,11 @@ Expected scorecard:
 }
 ```
 
-## 17 Pytest Cases
+## 20 Pytest Cases
 | File | Cases | Covers |
 | :--- | :--- | :--- |
 | `tests/test_waterfall_evals.py` | 3 | Waterfall breakdown, grounding, fail-closed staging |
 | `tests/test_waterfall_regressions.py` | 5 | GP catch-up, separation of duties, idempotency and reversal, ACL, cache, MCP gate |
-| `tests/test_review_v3_2_4.py` | 5 | LPA term binding, period close, eval corpus, paid-in capital |
+| `tests/test_term_binding_and_close.py` | 5 | LPA term binding, period close, eval corpus, paid-in capital |
 | `tests/test_strict_grounding_and_evals.py` | 2 | Unit-aware grounding, eval flags |
-| `tests/test_access_control.py` | 2 | RBAC denial (VIEWER blocked from proposal compute), cross-fund/LP CONTROLLER HITL approval isolation |
+| `tests/test_access_control.py` | 5 | RBAC/scope isolation, exact `exp`/`nbf` JWT checks, empty-audit scope guard, `closed_periods` DB error propagation |

@@ -6,11 +6,35 @@
   "recall": 1.0,
   "f1": 1.0,
   "abstention_rate": 0.7333,
-  "rule_guard_note": "M-01 requires_commitment_input guard is deterministic/rule-based, not model success.",
+  "rule_guard_note": "M-01 model output was a false positive (verified_discount=true); deterministic requires_commitment_input guard overrode it to false.",
   "input_tokens": 2989,
   "output_tokens": 2480,
   "estimated_cost_usd": 0.015389,
   "latency_ms": 41069,
   "raw_responses_path": "data/eval/messy_llm_raw_responses.json",
-  "failures": []
+  "failures": [],
+  "unique_clause_texts": 30,
+  "duplicate_row_count": 0,
+  "model_precision": 0.9,
+  "model_recall": 1.0,
+  "model_f1": 0.9474,
+  "guarded_precision": 1.0,
+  "guarded_recall": 1.0,
+  "guarded_f1": 1.0,
+  "rule_guard_overrides": [
+    {
+      "id": "M-01",
+      "model_verified": true,
+      "guarded_verified": false,
+      "reason": "ABSTAIN_MISSING_COMMITMENT_INPUT"
+    }
+  ],
+  "model_failures": [
+    {
+      "id": "M-01",
+      "expected": false,
+      "got": true,
+      "reason": "VERIFIED_STRICT"
+    }
+  ]
 }

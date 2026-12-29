@@ -56,7 +56,7 @@ Protected endpoints (`/v1/ingest`, `/v1/proposals/compute`, `/v1/hitl/{proposal_
 
 - **Claims & scoping:** Tokens must include `exp`, `sub` (actor identity), and `role`, with `iss` (`waterfall-auth`) and `aud` (`waterfall-api`) checks. Fund/LP access is enforced from token claims (`fund_id`/`funds`, `lp_id`/`lps`), and `proposer_id` / `reviewer_id` are derived from `sub` rather than caller-supplied request fields.
 - **HITL decisions:** Only `CONTROLLER` or `ADMIN` roles may approve or reject proposals.
-- **Env vars:** `WATERFALL_JWT_SECRET`, `WATERFALL_JWT_ISSUER`, `WATERFALL_JWT_AUDIENCE` (plus `LEDGER_WEBHOOK_SECRET` for inbound ledger webhooks).
+- **Env vars:** `WATERFALL_JWT_SECRET`, `WATERFALL_JWT_ISSUER`, `WATERFALL_JWT_AUDIENCE`, `WATERFALL_INGEST_MODE` (`offline`|`llm`, plus `LEDGER_WEBHOOK_SECRET` for inbound ledger webhooks).
 
 ### Ingestion & Extraction Modes
 PDF chunking is deterministic and LLM-free (page-scoped `pypdf` text split into 900-char windows with 150-char overlap and SHA-256 chunk hashes). Run with `--mode offline` (0-token regex extraction for CI/checks) or `--mode llm` (synonym retrieval + Claude Haiku, verified via `verify_citation_grounding()` before HITL/ledger gating). See `DECISIONS.md` (ADR-010) for full rationale.
@@ -90,7 +90,7 @@ PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # 2 modes to run
 ## Results & Worked Example
 - Waterfall math uses `Decimal` (`ROUND_HALF_UP`) across pro-rata share, return of capital, preferred return, GP catch-up, carry split, and MFN-capped fee offsets.
 - Reconcile the worked example against your spreadsheet before approving a distribution; see `SCOPING.md` for release gates and `docs/customer_story.md` for the one-page adoption summary.
-- Live LLM eval metrics (precision, recall, abstention, cost, latency, and failure cases) must be populated from real runs on messy, unmarked documents rather than hand-written fixtures.
+- Live LLM eval metrics report both raw model metrics (`model_precision`/`model_recall`/`model_f1`) and rule-guarded metrics (`guarded_*`) alongside corpus deduplication counts so deterministic guards (e.g., `M-01`) cannot mask model false positives.
 
 ## Limitations
 - Fixture evals (`data/eval/gold_citations.json`) do not substitute for real LLM evals on messy, unmarked PDFs.
@@ -102,7 +102,7 @@ PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # 2 modes to run
 - [SCOPING.md](SCOPING.md) — Problem statement, target KPIs, and rollout phases
 - [DECISIONS.md](DECISIONS.md) — Decisions on System Architecture
 - [docs/API.md](docs/API.md) — FastAPI endpoints and `curl` walkthrough
-- [docs/EVALS.md](docs/EVALS.md) — 35-case golden evals and test inventory (17 pytest cases)
+- [docs/EVALS.md](docs/EVALS.md) — 35-case golden evals and test inventory (20 pytest cases)
 - [docs/customer_story.md](docs/customer_story.md) — Customer problem, assumed baseline and targets, adoption plan
 - [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md) — Local verification log
 
