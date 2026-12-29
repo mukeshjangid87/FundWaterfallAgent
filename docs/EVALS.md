@@ -18,7 +18,7 @@ Expected scorecard:
 }
 ```
 
-## 15 Pytest Cases
+## 17 Pytest Cases
 | File | Cases | Covers |
 | :--- | :--- | :--- |
 | `tests/test_waterfall_evals.py` | 3 | Waterfall breakdown, grounding, fail-closed staging |

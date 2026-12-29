@@ -115,4 +115,26 @@ tests/test_waterfall_regressions.py::test_acl_cache_streaming_and_red_mcp_gate P
 [RED] Posted key=FUND-PE-IV:LP-001:2026-Q2:TRUE_UP replay=True
 ```
 
+```
+text
+# Test is as a real mockup server and see requests access
+[Terminal 1] To run it as a real server: uvicorn waterfall_agent.api:app --reload
+[Terminal 2] 
+curl -i http://127.0.0.1:8000/healthz   # 200
+curl -i -X POST http://127.0.0.1:8000/v1/ingest # 401
+HTTP/1.1 200 OK
+date: Tue, 29 Dec 2026 13:42:52 GMT
+server: uvicorn
+content-length: 41
+content-type: application/json
+x-request-id: 27bf2360-dfb7-4940-9a5c-46cc4eb23a03
+
+{"status":"ok","service":"waterfall-api"}HTTP/1.1 401 Unauthorized
+date: Tue, 29 Dec 2026 13:42:52 GMT
+server: uvicorn
+content-length: 37
+content-type: application/json
+x-request-id: bc20b586-5c0d-492b-9a9e-79d19d995a03
+
+```
 - Eval note: 30 hand-written cases, self-labelled (not general accuracy).

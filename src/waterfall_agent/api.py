@@ -178,7 +178,7 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-app = FastAPI(title="FundWaterfallAgent API", version="3.2.0")
+app = FastAPI(title="FundWaterfallAgent API", version="3.2.4")
 
 
 def _log(event: str, **fields: object) -> None:

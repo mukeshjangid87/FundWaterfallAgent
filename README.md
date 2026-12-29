@@ -86,28 +86,6 @@ PYTHONPATH=src python scripts/demo_realtime.py --mode offline
 PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # 2 modes to run the demo
 ```
 
-```
-text
-# Test is as a real mockup server and see requests access
-[Terminal 1] To run it as a real server: uvicorn waterfall_agent.api:app --reload
-[Terminal 2] 
-curl -i http://127.0.0.1:8000/healthz   # 200
-curl -i -X POST http://127.0.0.1:8000/v1/ingest # 401
-HTTP/1.1 200 OK
-date: Tue, 29 Dec 2026 13:42:52 GMT
-server: uvicorn
-content-length: 41
-content-type: application/json
-x-request-id: 27bf2360-dfb7-4940-9a5c-46cc4eb23a03
-
-{"status":"ok","service":"waterfall-api"}HTTP/1.1 401 Unauthorized
-date: Tue, 29 Dec 2026 13:42:52 GMT
-server: uvicorn
-content-length: 37
-content-type: application/json
-x-request-id: bc20b586-5c0d-492b-9a9e-79d19d995a03
-
-```
 
 ## Results & Worked Example
 - Waterfall math uses `Decimal` (`ROUND_HALF_UP`) across pro-rata share, return of capital, preferred return, GP catch-up, carry split, and MFN-capped fee offsets.
