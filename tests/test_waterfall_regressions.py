@@ -167,3 +167,35 @@ def test_acl_cache_streaming_and_red_mcp_gate() -> None:
     assert buf.ingest_frame(1, "hello ") is False
     assert buf.ingest_frame(2, "world", is_final=True) is True
     assert buf.assemble() == "hello world"
+
+def test_hitl_reenqueue_terminal_state_protected() -> None:
+    audit = AuditStore(":memory:")
+    queue = HITLQueue(audit)
+    engine = WaterfallEngine()
+    lp = LPCommitment("FUND-PE-IV", "LP-001", Decimal("1000000.00"), Decimal("1000000.00"))
+    inp = WaterfallInput("FUND-PE-IV", "2026-Q3", Decimal("100000.00"), Decimal("0.00"), Decimal("0.08"), Decimal("0.20"), Decimal("0.015"))
+    prop = engine.compute_lp_allocation(lp, inp, "C1", "P-TERM-1", proposer_id="MAKER-1")
+    queue.enqueue(prop)
+    queue.approve("P-TERM-1", reviewer_id="CHECKER-1")
+    queue.enqueue(prop)
+    assert queue.get_status("P-TERM-1") == HITLStatus.APPROVED
+    assert prop.status == HITLStatus.APPROVED
+
+    prop_rej = engine.compute_lp_allocation(lp, inp, "C1", "P-TERM-2", proposer_id="MAKER-1")
+    queue.enqueue(prop_rej)
+    queue.reject("P-TERM-2", reviewer_id="CHECKER-1", reason="Mismatch")
+    queue.enqueue(prop_rej)
+    assert queue.get_status("P-TERM-2") == HITLStatus.REJECTED
+    assert prop_rej.status == HITLStatus.REJECTED
+
+
+def test_versioned_lru_cache_eviction_and_recency() -> None:
+    cache = VersionedLRUCache(max_size=2, corpus_version="v1")
+    cache.put("k1", 1)
+    cache.put("k2", 2)
+    assert cache.get("k1") == 1  # refreshes k1; k2 becomes LRU
+    cache.put("k3", 3)           # evicts k2
+    assert cache.get("k2") is None
+    assert cache.get("k1") == 1
+    assert cache.get("k3") == 3
+

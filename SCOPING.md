@@ -45,6 +45,6 @@
 - **Done when:** A reviewer can trace any figure to its source without reading code.
 
 ### Smaller fixes
-- Restore tests for webhook deduplication, cross-LP audit access, re-queue safety, cache eviction and MFN boundaries.
+- Completed/restored: webhook deduplication, non-dict signed webhook `400`, cross-LP audit denial with existing events, HITL terminal-state re-enqueue protection, and `VersionedLRUCache` eviction tests.
 - Add an event ID to the idempotency key, so two real distributions in one quarter do not collide.
 - API ingest uses a non-recursive internal helper honoring `WATERFALL_INGEST_MODE` (`offline` or `llm`), with `RuntimeState` override precedence and fail-closed JWT/audit/DB error handling.

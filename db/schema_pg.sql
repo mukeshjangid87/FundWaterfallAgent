@@ -103,6 +103,21 @@ CREATE TABLE IF NOT EXISTS closed_periods (
     PRIMARY KEY (fund_id, period)
 );
 
+CREATE TABLE IF NOT EXISTS clause_citations (
+    citation_id TEXT PRIMARY KEY,
+    fund_id TEXT NOT NULL,
+    lp_id TEXT,
+    doc_type TEXT NOT NULL,
+    doc_ref TEXT NOT NULL,
+    section_ref TEXT NOT NULL,
+    extracted_rule TEXT NOT NULL,
+    confidence TEXT NOT NULL,
+    page_num INT,
+    chunk_hash TEXT,
+    grounding_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    verification_notes TEXT
+);
+
 CREATE TABLE IF NOT EXISTS webhook_deliveries (
     idempotency_key TEXT PRIMARY KEY,
     event_id TEXT NOT NULL,

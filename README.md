@@ -74,10 +74,10 @@ PDFs (LPA / Side Letter / MFN / Q2 Financials)
 ```bash
 cp .env.example .env
 pip install -e ".[api,dev]"
-PYTHONPATH=src python scripts/run_messy_llm_eval.py --live  #Consumes 6K tokens
+PYTHONPATH=src python scripts/run_messy_llm_eval.py --live  # Consumes ~6K tokens
 python -m pytest -v
-PYTHONPATH=src python scripts/run_golden_evals.py
-PYTHONPATH=src python scripts/demo_realtime.py --mode offline   # 2 modfes to run demo
+PYTHONPATH=src python scripts/run_golden_evals.py --gate
+PYTHONPATH=src python scripts/demo_realtime.py --mode offline   # 2 modes to run demo
 PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # consumes 1K tokens
 ```
 
@@ -97,7 +97,7 @@ PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # consumes 1K to
 - [SCOPING.md](SCOPING.md) — Problem statement, target KPIs, and rollout phases
 - [DECISIONS.md](DECISIONS.md) — Decisions on System Architecture
 - [docs/API.md](docs/API.md) — FastAPI endpoints and `curl` walkthrough
-- [docs/EVALS.md](docs/EVALS.md) — 35-case golden evals and test inventory (25 pytest cases)
+- [docs/EVALS.md](docs/EVALS.md) — 35-case golden evals and test inventory (includes pytest cases)
 - [docs/customer_story.md](docs/customer_story.md) — Customer problem, assumed baseline and targets, adoption plan
 - [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md) — Local verification log
 

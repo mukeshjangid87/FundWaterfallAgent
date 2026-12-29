@@ -28,7 +28,7 @@
 ## ADR-006: SQLite Default + PostgreSQL/pgvector Production Path
 - **Context:** Local development and CI need zero-dependency persistence, while multi-node deployments need concurrency and vector indexing.
 - **Decision:** Ship SQLite (`db/schema.sql`) with explicit `BEGIN IMMEDIATE` transactions and `PRAGMA busy_timeout = 5000` as default, and provide `db/schema_pg.sql` with `pgvector` for production.
-- **Consequences:** Both schemas stay aligned on `funds`, `lp_commitments`, `closed_periods`, `audit_events`, `hitl_queue`, `ledger_entries`, `dead_letter_queue`, and `webhook_deliveries`.
+- **Consequences:** Both schemas stay aligned on `funds`, `lp_commitments`, `clause_citations`, `closed_periods`, `audit_events`, `hitl_queue`, `ledger_entries`, `dead_letter_queue`, and `webhook_deliveries` (with `clause_citations` added to `db/schema_pg.sql` for parity).
 
 ## ADR-007: Pilot Trade-offs & Production Hardening Path
 - **Context:** A Senior FDE submission must distinguish intentional pilot non-goals from simplified pilot controls and CI coverage.

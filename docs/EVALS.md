@@ -18,11 +18,11 @@ Expected scorecard:
 }
 ```
 
-## 25 Pytest Cases
+## Pytest Suite
 | File | Cases | Covers |
 | :--- | :--- | :--- |
-| `tests/test_waterfall_evals.py` | 3 | Waterfall breakdown, grounding, fail-closed staging |
-| `tests/test_waterfall_regressions.py` | 5 | GP catch-up, separation of duties, idempotency and reversal, ACL, cache, MCP gate |
-| `tests/test_term_binding_and_close.py` | 5 | LPA term binding, period close, eval corpus, paid-in capital |
-| `tests/test_strict_grounding_and_evals.py` | 2 | Unit-aware grounding, eval flags |
-| `tests/test_access_control.py` | 5 | RBAC/scope isolation, exact `exp`/`nbf` JWT checks, empty-audit scope guard, `closed_periods` DB error propagation |
+| `tests/test_access_control.py` | 11 | RBAC/scope isolation, exact `exp`/`nbf` JWT checks, empty-audit scope guard, `closed_periods` DB error propagation, invalid decimal `422`, webhook secret precedence, strict grounding import, signed non-dict webhook `400`, webhook replay deduplication, cross-LP audit denial with existing events |
+| `tests/test_strict_grounding_and_evals.py` | 2 | BPS/section collision rejection, eval metrics and `--mode llm` flag enforcement |
+| `tests/test_term_binding_and_close.py` | 5 | LPA term binding, explicit `closed_periods` table without ledger inference, 30-clause corpus uniqueness, period close seeding/blocking, `paid_in_capital` fallback suppression |
+| `tests/test_waterfall_evals.py` | 4 | Waterfall breakdown & `$10M` vs. `$100M` reconciliation, quote-span/chunk-hash/unit grounding, fail-closed staging & provenance override, happy-path verified citations |
+| `tests/test_waterfall_regressions.py` | 7 | GP catch-up (full & partial), separation of duties & state transitions, idempotency/retry/DLQ/reversal, ACL/cache/streaming/MCP gate, HITL terminal-state re-enqueue protection, `VersionedLRUCache` eviction & recency |

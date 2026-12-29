@@ -17,7 +17,15 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[api,dev]"
+      - name: Lint and type checks
+        run: |
+          ruff check .
+          mypy src
       - name: Run unit and grounding evals
         run: pytest -v
+      - name: Run golden evals and corpus gate
+        run: |
+          PYTHONPATH=src python scripts/run_golden_evals.py --gate
+          python -c 'import json; d = json.load(open("data/eval/messy_clauses_30.json", encoding="utf-8")); assert len(d) == 30'
       - name: Run offline CLI smoke demo
         run: python scripts/demo_realtime.py --mode offline

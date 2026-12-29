@@ -159,5 +159,73 @@ def test_strict_grounding_direct_import():
 
 
 def test_webhook_non_dict_payload_returns_400():
-    res = client.post("/v1/webhooks/ledger", content="[]", headers={"Content-Type": "application/json"})
-    assert res.status_code in (400, 401)
+    from waterfall_agent.api import configure_runtime, reset_runtime_state
+
+    secret = "wh-non-dict-secret"
+    configure_runtime(webhook_secret=secret, db_path=":memory:")
+    body = b"[]"
+    sig = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
+    try:
+        res = client.post(
+            "/v1/webhooks/ledger",
+            content=body,
+            headers={"Content-Type": "application/json", "X-Webhook-Signature": sig},
+        )
+        assert res.status_code == 400
+    finally:
+        reset_runtime_state()
+
+
+def test_webhook_replay_deduplication():
+    from waterfall_agent.api import configure_runtime, get_runtime_state, reset_runtime_state
+
+    secret = "wh-dedup-secret"
+    configure_runtime(webhook_secret=secret, db_path=":memory:")
+    payload = {
+        "event": "LEDGER_COMMITTED",
+        "event_id": "EVT-1",
+        "entry": {
+            "proposal_id": "P-DEDUP-1",
+            "fund_id": "FUND-PE-IV",
+            "lp_id": "LP-001",
+            "idempotency_key": "FUND-PE-IV:LP-001:2026-Q2:DISTRIBUTION",
+        },
+    }
+    body = json.dumps(payload).encode("utf-8")
+    sig = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
+    headers = {
+        "Content-Type": "application/json",
+        "X-Webhook-Signature": sig,
+        "Idempotency-Key": "FUND-PE-IV:LP-001:2026-Q2:DISTRIBUTION",
+    }
+    try:
+        first = client.post("/v1/webhooks/ledger", content=body, headers=headers)
+        second = client.post("/v1/webhooks/ledger", content=body, headers=headers)
+        assert first.status_code == 200 and first.json()["status"] == "acknowledged"
+        assert second.status_code == 200 and second.json()["status"] == "duplicate_ignored"
+        events = get_runtime_state().audit_store.list_events(event_type="WEBHOOK_RECEIVED")
+        assert len(events) == 1
+    finally:
+        reset_runtime_state()
+
+
+def test_audit_cross_lp_denial_with_existing_events():
+    from waterfall_agent.api import configure_runtime, get_runtime_state, reset_runtime_state
+
+    configure_runtime(db_path=":memory:")
+    try:
+        get_runtime_state().audit_store.log_event(
+            event_type="PROPOSAL_STAGED",
+            proposal_id="P-SCOPE-LP1",
+            fund_id="FUND-PE-IV",
+            lp_id="LP-001",
+            actor_id="analyst-1",
+            payload={"amount": "100.00"},
+        )
+        res = client.get(
+            "/v1/audit/P-SCOPE-LP1",
+            headers=_auth("ANALYST", fund_id="FUND-PE-IV", lp_id="LP-002"),
+        )
+        assert res.status_code == 403
+    finally:
+        reset_runtime_state()
