@@ -96,8 +96,8 @@ PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # consumes 1K to
 ## Documentation
 - [docs/customer_story.md](docs/customer_story.md) — Customer problem, assumed baseline and targets, adoption plan
 - [docs/API.md](docs/API.md) — FastAPI endpoints and `curl` walkthrough
-- [DECISIONS.md](DECISIONS.md) — Decisions on System Architecture
+- [docs/DECISIONS.md](docs/DECISIONS.md) — Decisions on System Architecture
 - [docs/EVALS.md](docs/EVALS.md) — Golden evals and test inventory (includes pytest cases)
-- [SCOPING.md](SCOPING.md) — Problem statement, target KPIs, and rollout phases
-- [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md) — Local verification log
-- [GLOSSARY.md](GLOSSARY.md) — All terminologies, protocols reference table
+- [docs/SCOPING.md](docs/SCOPING.md) — Problem statement, target KPIs, and rollout phases
+- [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md) — Local verification log
+- [docs/GLOSSARY.md](docs/GLOSSARY.md) — All terminologies, protocols reference table
