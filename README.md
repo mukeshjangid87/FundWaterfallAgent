@@ -94,25 +94,10 @@ PYTHONPATH=src python scripts/demo_realtime.py --mode llm       # consumes 1K to
 
 
 ## Documentation
-- [SCOPING.md](SCOPING.md) — Problem statement, target KPIs, and rollout phases
-- [DECISIONS.md](DECISIONS.md) — Decisions on System Architecture
-- [docs/API.md](docs/API.md) — FastAPI endpoints and `curl` walkthrough
-- [docs/EVALS.md](docs/EVALS.md) — 35-case golden evals and test inventory (includes pytest cases)
 - [docs/customer_story.md](docs/customer_story.md) — Customer problem, assumed baseline and targets, adoption plan
+- [docs/API.md](docs/API.md) — FastAPI endpoints and `curl` walkthrough
+- [DECISIONS.md](DECISIONS.md) — Decisions on System Architecture
+- [docs/EVALS.md](docs/EVALS.md) — Golden evals and test inventory (includes pytest cases)
+- [SCOPING.md](SCOPING.md) — Problem statement, target KPIs, and rollout phases
 - [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md) — Local verification log
-
-## Glossary (Fund Accounting & Private Markets)
-
-| Abbreviation | Meaning |
-| :--- | :--- |
-| **LP** | Limited Partner (fund investor) |
-| **GP** | General Partner (fund manager) |
-| **GA** | General Availability |
-| **LPA** | Limited Partnership Agreement (governing fund contract) |
-| **MFN** | Most-Favored-Nation (side-letter clause letting an LP elect better peer terms, subject to caps) |
-| **SL** | Side Letter (bilateral LP-specific amendment to the LPA) |
-| **bps** | Basis points (1 bps = 0.01%, so 50 bps = 0.50%) |
-| **ROC** | Return of Capital |
-| **ERP** | Enterprise Resource Planning |
-| **GCC** | Global Capability Center |
-
+- [GLOSSARY.md](GLOSSARY.md) — All terminologies, protocols reference table
