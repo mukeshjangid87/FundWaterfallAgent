@@ -11,8 +11,6 @@
 | `POST` | `/v1/webhooks/ledger` | HMAC-SHA256 | Receive fail-closed signed commit callbacks from ledger |
 | `GET` | `/v1/audit/{proposal_id}` | `Bearer JWT` | Retrieve append-only audit trail for a proposal |
 
-## End-to-End Walkthrough (`curl`)
-
 ## Roles and token claims
 
 Tokens are HS256, signed with `WATERFALL_JWT_SECRET`. Claims: `sub`, `role`, `exp`, `iss` (`waterfall-auth`), `aud` (`waterfall-api`), `fund_id`, `lp_id`.

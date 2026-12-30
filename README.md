@@ -1,3 +1,5 @@
+# FundWaterfallAgent
+
 ## Problem Statement
 
 Global alternative asset manager GCCs reconcile quarterly LP payouts across 150-page LPAs, side letters, MFN elections, and portfolio financials for hundreds of LPs. Spreadsheets and naive LLM agents fail in costly, silent ways:
@@ -7,8 +9,6 @@ Global alternative asset manager GCCs reconcile quarterly LP payouts across 150-
 - **Unsafe ledger writes:** Duplicate postings on retries, unapproved writes, or destructive edits instead of audit trails.
 
 This project resolves those failure modes by keeping LLMs strictly read-only for extraction, computing waterfalls in deterministic `Decimal` (`ROUND_HALF_UP`), gating approvals behind maker-checker HITL (`PENDING_HITL` with SoD), and enforcing idempotent, reversible `RED_WRITE_GATED` ledger commits.
-
-# FundWaterfallAgent
 
 Deterministic-first **Fund Waterfall & LP Covenant Agent** for alternative asset manager GCCs. LLMs extract and propose; pure-`Decimal` code computes; humans approve via maker-checker HITL; and `RED_WRITE_GATED` ledger writes fail closed unless idempotent and signed.
 

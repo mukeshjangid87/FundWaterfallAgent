@@ -26,4 +26,3 @@
 | 10 | Production Latency Regression | Good | Request telemetry + latency budget test (`api.py`, `tests/test_waterfall_evals.py`) |
 | 11 | Structured Output Validation | Good | Deterministic JSON/citation grounding checks (`rag.py`, `demo_realtime.py`) |
 | 12 | AI Evaluation Regression | Strong | 35-case golden eval suite + pytest + CI workflow |
-```[cite: 4]
